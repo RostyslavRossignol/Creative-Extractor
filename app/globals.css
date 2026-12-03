@@ -715,6 +715,8 @@ footer span:first-child { color: var(--ink); font-weight: 900; }
 .naming-card.is-alert .naming-card-icon { color: #be123c; background: rgba(244,63,94,.13); }
 .naming-card.is-alert button { border-color: #fda4af; color: #9f1239; }
 .naming-card.is-alert button:hover { border-color: #f43f5e; }
+.naming-card > div > .naming-card-country { position: relative; z-index: 1; display: flex; align-items: flex-start; gap: 6px; margin-top: 3px; padding: 6px 9px; border: 1px solid #fcd34d; border-radius: 9px; color: #92400e; background: #fffbeb; font-size: 11px; font-weight: 700; line-height: 1.45; }
+.naming-card-country svg { flex: none; margin-top: 1px; }
 .naming-card--inline { max-width: none; margin: 14px 22px; }
 @keyframes namingFlash { 0%, 100% { border-color: #c7d2fe; box-shadow: 0 10px 34px rgba(67,56,202,.10); } 50% { border-color: #818cf8; box-shadow: 0 12px 38px rgba(99,102,241,.22), 0 0 0 4px rgba(99,102,241,.07); } }
 @keyframes namingAlert { 0%, 100% { border-color: #fca5a5; box-shadow: 0 10px 30px rgba(190,18,60,.10); } 50% { border-color: #f43f5e; box-shadow: 0 12px 36px rgba(244,63,94,.26), 0 0 0 5px rgba(244,63,94,.09); } }
@@ -732,6 +734,24 @@ footer span:first-child { color: var(--ink); font-weight: 900; }
 .naming-formula .is-number { color: #047857; background: rgba(16,185,129,.15); }
 .naming-formula-link { padding-bottom: 9px; color: var(--primary); font-size: 22px; font-weight: 900; }
 .naming-formula p { grid-column: 1 / -1; margin: 2px 0 0; font-size: 12px; line-height: 1.55; }
+.naming-country { margin-top: 16px; display: grid; gap: 12px; padding: 16px; border: 1px solid #fcd34d; border-radius: 16px; background: linear-gradient(120deg, #fffbeb, var(--surface) 70%); box-shadow: 0 10px 28px rgba(161,98,7,.08); }
+.naming-country-head { display: grid; grid-template-columns: auto 1fr; gap: 12px; align-items: start; }
+.naming-country-icon { width: 36px; height: 36px; display: grid; place-items: center; border-radius: 11px; color: #b45309; background: rgba(245,158,11,.16); }
+.naming-country h3 { margin: 0 0 4px; color: #92400e; font-size: 16px; letter-spacing: -.01em; }
+.naming-country-head p { margin: 0; font-size: 12px; line-height: 1.55; }
+.naming-country-pair { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.naming-country-pair > span { flex-wrap: wrap; }
+.naming-country-pair small { flex: 1 0 100%; padding-left: 21px; color: var(--muted); font-size: 11px; }
+.naming-traps { display: grid; border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--surface); }
+.naming-trap { display: grid; grid-template-columns: 90px minmax(110px, .9fr) minmax(150px, 1fr) minmax(0, 1.7fr); align-items: center; gap: 10px; padding: 8px 12px; border-top: 1px solid var(--line); font-size: 12px; }
+.naming-trap:first-child { border-top: 0; }
+.naming-trap.is-head { color: var(--muted); background: var(--canvas); font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .05em; }
+.naming-trap .is-none { color: var(--muted); }
+.naming-trap .is-other { color: var(--danger); font-weight: 700; }
+.naming-trap-write { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.naming-trap-write code { padding: 3px 7px; border-radius: 7px; color: var(--success); background: var(--success-soft); font-size: 12px; }
+.naming-trap-write .naming-copy { min-width: 26px; height: 26px; }
+.naming-country-note { margin: 0; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .naming-section-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 22px; }
 .naming-section-title { display: flex; align-items: center; gap: 8px; margin: 22px 0 10px; font-size: 15px; letter-spacing: -.01em; }
 .naming-section-row .naming-section-title { margin: 0; }
@@ -792,7 +812,10 @@ footer span:first-child { color: var(--ink); font-weight: 900; }
 .naming-empty { color: var(--muted); font-size: 12px; }
 @media (max-width: 1100px) { .naming-card { margin-left: 28px; margin-right: 28px; grid-template-columns: auto auto 1fr; } .naming-card button { grid-column: 3; justify-self: start; } .naming-card--inline { margin: 14px 22px; } }
 @media (max-width: 860px) {
-  .naming-example, .naming-mistakes { grid-template-columns: minmax(0, 1fr); }
+  .naming-example, .naming-mistakes, .naming-country-pair { grid-template-columns: minmax(0, 1fr); }
+  .naming-trap { grid-template-columns: 70px minmax(0, 1fr); }
+  .naming-trap.is-head { display: none; }
+  .naming-trap > :nth-child(n+3) { grid-column: 1 / -1; }
   .naming-example-arrow { transform: rotate(90deg); justify-self: center; }
   .naming-formula, .naming-checker-fields { grid-template-columns: minmax(0, 1fr); }
   .naming-formula-link, .naming-checker-fields > svg { justify-self: center; padding: 0; margin: 0; transform: rotate(90deg); }

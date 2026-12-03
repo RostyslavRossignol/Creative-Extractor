@@ -2,9 +2,9 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AlertTriangle, ArrowRight, Check, CheckCircle2, Copy, FileSearch, Languages, ListChecks, Search, Tags, X, XCircle } from "lucide-react";
-import { buildMappings, createCreativeFile, detectColumns, LANGUAGE_DEFINITIONS, type NameAnalysis } from "./lib/mapper";
-import { NAMING_EXAMPLES, NAMING_MISTAKES, type NamingMistakeKind, type NamingRule } from "./lib/naming-examples";
+import { AlertTriangle, ArrowRight, Check, CheckCircle2, Copy, FileSearch, Globe, Languages, ListChecks, Search, Tags, X, XCircle } from "lucide-react";
+import { analyzeName, buildMappings, createCreativeFile, detectColumns, LANGUAGE_DEFINITIONS, type NameAnalysis, type RowMapping } from "./lib/mapper";
+import { COUNTRY_NAME_TRAPS, COUNTRY_TRAPS, countryCopyCodes, NAMING_EXAMPLES, NAMING_MISTAKES, type NamingMistakeKind, type NamingRule } from "./lib/naming-examples";
 
 // The page is in Russian: the service's copy (features/extractor/NamingHelp.tsx) takes the same words from its messages in
 // three languages. Keep the two components alike.
@@ -12,11 +12,9 @@ const RU = {
   "pxNothingFound": "Ничего не найдено",
   "nhCardBadge": "Шпаргалка",
   "nhCardTitle": "Какие нейминги использовать в объявлении и в названии креатива",
-  "nhCardText": "Не работает экстрактор? Чаще всего дело в неймингах. Здесь все форматы, которые он понимает, и {0} готовых примеров на разных языках — их можно скопировать.",
   "nhCardButton": "Форматы и примеры",
   "nhAlertBadge": "Нужна проверка",
   "nhAlertTitle": "Не работает экстрактор? Проверьте нейминги",
-  "nhAlertText": "Объявлений без креатива: {0}. Готовый файл не скачается, пока каждое объявление не найдёт свой файл, — так он не выйдет битым. Сравните нейминги с примерами: язык и номер должны совпадать в названии объявления и в имени файла.",
   "nhAlertButton": "Проверить нейминги",
   "nhKicker": "Шпаргалка по неймингам",
   "nhTitle": "Как назвать объявление и креатив, чтобы они нашли друг друга",
@@ -31,8 +29,6 @@ const RU = {
   "nhFmtLanguageText": "Код (CS, CZ), по-английски (Czech), на самом языке (Čeština), по-русски (Чешский) или по-украински (Чеська). В объявлении и в файле можно по-разному: SK_2 ↔ slovak_2.jpg.",
   "nhFmtNumber": "Номер варианта",
   "nhFmtNumberText": "1, 01, v1, ver1, cr1, creo1, creative1, ad1 — от 1 до 999. Сразу после языка (можно через одно-два слова) или прямо перед ним: 1_Hungarian.",
-  "nhFmtRegional": "Вариант языка — целиком",
-  "nhFmtRegionalText": "Brazilian_Portuguese или PT-BR, а не просто PT. Так же ES-MX, FR-CA, EN-GB, DE-AT, DE-CH, ZH-TW.",
   "nhFmtSingle": "Один креатив на язык",
   "nhFmtSingleText": "Номер можно не писать: …_Swedish ↔ SV.png. Если креативов языка несколько, номер нужен и в объявлении, и в файле.",
   "nhFmtWord": "Своё слово вместо языка",
@@ -53,7 +49,6 @@ const RU = {
   "nhRuleRussian": "По-русски в файле, 01 = 1",
   "nhRuleUkrainian": "По-украински в файле, номер v2",
   "nhRulePrefix": "Номер с cr: cr3 = 3",
-  "nhRuleRegional": "Вариант языка целиком",
   "nhRuleBefore": "Номер перед языком",
   "nhRuleMarks": "Пробелы, точки и диакритика",
   "nhRuleScript": "Письменность самого языка",
@@ -81,8 +76,28 @@ const RU = {
   "nhLanguages": "Языки, которые знает экстрактор ({0})",
   "nhLanguagesSearch": "Найти язык: Czech, чешский, CS…",
   "nhLanguagesNote": "Наведите на язык — покажутся все его написания, которые понимает экстрактор.",
+  "nhCardText": "Не работает экстрактор? Чаще всего дело в неймингах. Важно: в названии — язык креатива, а не страна (AT, CH и DE — это всё немецкий). Здесь все форматы и {0} готовых примеров на разных языках — их можно скопировать.",
+  "nhAlertText": "Объявлений без креатива: {0}. Готовый файл не скачается, пока каждое объявление не найдёт свой файл, — так он не выйдет битым. Проверьте: язык и номер совпадают в названии объявления и в имени файла, и в нейминге стоит язык, а не страна (AT, CH, DE — всё German, один креатив на язык и номер).",
+  "nhFmtRegional": "Вариант языка — тот же язык",
+  "nhFmtRegionalText": "Австрийский и швейцарский немецкий — это немецкий (DE-AT, DE-CH → DE), мексиканский испанский — испанский, канадский французский — французский. Отдельно читается только бразильский португальский: PT-BR или Brazilian_Portuguese, а не просто PT.",
+  "nhRuleRegional": "Бразильский португальский целиком",
+  "nhCountryTitle": "Пишите язык креатива, а не страну",
+  "nhCountryText": "Гео задаётся в адсете, а в нейминге — язык, на котором сделан креатив. Германия, Австрия и Швейцария — это один язык, немецкий. На три немецких объявления нужны три немецких креатива, а не девять по странам: иначе на каждое объявление придётся по три файла, экстрактор увидит дубли и остановится на «Подходят несколько файлов».",
+  "nhCountryWrong": "9 креативов по странам на 3 объявления — дубли",
+  "nhCountryRight": "3 немецких креатива — по одному на объявление",
+  "nhTrapCode": "Код в нейминге",
+  "nhTrapCountry": "Это страна",
+  "nhTrapReads": "Экстрактор прочитает",
+  "nhTrapWrite": "Креатив на языке — пишите",
+  "nhTrapReadsNone": "не язык — не прочитает",
+  "nhTrapReadsAs": "другой язык: {0}",
+  "nhOr": "или",
+  "nhCountryNote": "Полные названия — та же ловушка: {0} — это страны, языка экстрактор в них не найдёт. В многоязычных странах (Швейцария, Бельгия, Канада) пишите язык конкретного креатива: German, French, Italian, Dutch. И для страны с одним языком — тоже язык: Czech, а не Czechia; Polish, а не Poland.",
+  "nhMistakeCountryCopies": "«Подходят несколько файлов (3)»",
+  "nhMistakeCountryCopiesText": "Креативы сделаны по странам, а язык один: на немецкое объявление German_1 нашлось три файла — для Австрии, Швейцарии и Германии. Нужен один креатив на язык и номер.",
+  "nhAlertCountry": "Похоже, креативы сделаны по странам: на «{0}» подходят {1}. {2} — это страны, а не языки. Нужен один креатив на язык и номер, гео задаётся в адсете.",
   "nhFmtStandalone": "Ещё в этой версии",
-  "nhFmtStandaloneText": "Номер можно приклеить к языку: Slovak2, SK01. Даты (23.09, 2026-09-23) номером не считаются. Если языка в названии нет, подсказкой служит страна: Brazil_1 → PT-BR."
+  "nhFmtStandaloneText": "Номер можно приклеить к языку: Slovak2, SK01. Даты (23.09, 2026-09-23) номером не считаются. Если языка в названии нет, страна с одним языком служит подсказкой (Brazil_1 → PT-BR), но надёжнее писать язык."
 } as const;
 type MessageKey = keyof typeof RU;
 const I18N = {
@@ -110,8 +125,11 @@ const MISTAKES: Record<NamingMistakeKind, [MessageKey, MessageKey]> = {
   "no-language": ["nhMistakeNoLanguage", "nhMistakeNoLanguageText"],
   "two-languages": ["nhMistakeTwoLanguages", "nhMistakeTwoLanguagesText"],
   "no-file": ["nhMistakeNoFile", "nhMistakeNoFileText"],
+  "country-copies": ["nhMistakeCountryCopies", "nhMistakeCountryCopiesText"],
   "same-name": ["nhMistakeSameName", "nhMistakeSameNameText"],
 };
+/** Mistakes shown by their files rather than by the ad name. */
+const SHOWN_BY_FILES = new Set<NamingMistakeKind>(["country-copies", "same-name"]);
 const FORMATS: [MessageKey, MessageKey][] = [
   ["nhFmtLanguage", "nhFmtLanguageText"], ["nhFmtNumber", "nhFmtNumberText"], ["nhFmtRegional", "nhFmtRegionalText"],
   ["nhFmtSingle", "nhFmtSingleText"], ["nhFmtWord", "nhFmtWordText"], ["nhFmtFree", "nhFmtFreeText"], ["nhFmtFiles", "nhFmtFilesText"],
@@ -140,14 +158,32 @@ function CopyButton({ value, label }: { value: string; label?: string }) {
   </button>;
 }
 
-/** The flashing card: the cheat-sheet's door, and the question once matching errors block the file. */
-export function NamingHelpCard({ errors, inline, onOpen }: { errors: number; inline?: boolean; onOpen: () => void }) {
+/** Creatives made per country for one ad, as the page found them: the ad, its files and the countries they carry. */
+export type CountryCopies = { ad: string; files: string[]; countries: string[] };
+
+/** The first ad that several files fit, alike but for a country (German_AT_1, German_CH_1, German_DE_1). */
+export function findCountryCopies(mappings: RowMapping[]): CountryCopies | null {
+  for (const mapping of mappings) {
+    if (mapping.status !== "ambiguous" || mapping.candidates.length < 2) continue;
+    const files = mapping.candidates.map((file) => file.path);
+    const countries = countryCopyCodes(files);
+    if (countries) return { ad: mapping.sourceName, files, countries };
+  }
+  return null;
+}
+
+/**
+ * The flashing card: the cheat-sheet's door, and the question once matching errors block the file. When the errors are
+ * creatives made per country, the card says so in those very names (owner 03.12: "Нужно тоже про такое напоминать").
+ */
+export function NamingHelpCard({ errors, inline, onOpen, countryCopies }: { errors: number; inline?: boolean; onOpen: () => void; countryCopies?: CountryCopies | null }) {
   const { t } = useExtractorI18n();
   const alert = errors > 0;
   return <section className={`naming-card${alert ? " is-alert" : ""}${inline ? " naming-card--inline" : ""}`} role={alert ? "alert" : undefined} aria-label={alert ? t("nhAlertTitle") : t("nhCardTitle")}>
     <span className="naming-card-badge">{alert ? t("nhAlertBadge") : t("nhCardBadge")}</span>
     <span className="naming-card-icon">{alert ? <AlertTriangle size={20} /> : <Tags size={20} />}</span>
-    <div><strong>{alert ? t("nhAlertTitle") : t("nhCardTitle")}</strong><span>{alert ? t("nhAlertText", errors) : t("nhCardText", NAMING_EXAMPLES.length)}</span></div>
+    <div><strong>{alert ? t("nhAlertTitle") : t("nhCardTitle")}</strong><span>{alert ? t("nhAlertText", errors) : t("nhCardText", NAMING_EXAMPLES.length)}</span>
+      {alert && countryCopies && <span className="naming-card-country"><Globe size={14} /><span>{t("nhAlertCountry", countryCopies.ad, countryCopies.files.join(", "), countryCopies.countries.join(", "))}</span></span>}</div>
     <button type="button" onClick={onOpen}><FileSearch size={15} /> {alert ? t("nhAlertButton") : t("nhCardButton")}</button>
   </section>;
 }
@@ -195,6 +231,40 @@ function NamingChecker() {
   </div>;
 }
 
+/**
+ * The language, not the country (owner 03.12: an assistant made AT, CH and DE creatives -- nine for three German ads -- and
+ * the extractor saw duplicates). What each trap reads as is asked of this page's own mapper, so the table never claims more
+ * than it does.
+ */
+function CountryTraps() {
+  const { t, locale } = useExtractorI18n();
+  const regions = useMemo(() => { try { return new Intl.DisplayNames([locale], { type: "region" }); } catch { return null; } }, [locale]);
+  const definitionOf = (code: string) => LANGUAGE_DEFINITIONS.find((definition) => definition.code === code);
+  return <section className="naming-country" aria-labelledby="naming-country-title">
+    <div className="naming-country-head"><span className="naming-country-icon"><Globe size={19} /></span>
+      <div><h3 id="naming-country-title">{t("nhCountryTitle")}</h3><p>{t("nhCountryText")}</p></div></div>
+    <div className="naming-mistake-pair naming-country-pair">
+      <span className="is-wrong"><XCircle size={14} /><code>German_AT_1 · German_CH_1 · German_DE_1 · German_AT_2 · …</code><small>{t("nhCountryWrong")}</small></span>
+      <span className="is-right"><CheckCircle2 size={14} /><code>German_1 · German_2 · German_3</code><small>{t("nhCountryRight")}</small></span>
+    </div>
+    <div className="naming-traps" role="table" aria-label={t("nhCountryTitle")}>
+      <div className="naming-trap is-head" role="row"><span role="columnheader">{t("nhTrapCode")}</span><span role="columnheader">{t("nhTrapCountry")}</span><span role="columnheader">{t("nhTrapReads")}</span><span role="columnheader">{t("nhTrapWrite")}</span></div>
+      {COUNTRY_TRAPS.map((trap) => {
+        const reads = analyzeName(`Goldbet_${trap.code}_1`);
+        const read = reads.languageCode ? definitionOf(reads.languageCode) : undefined;
+        const language = definitionOf(trap.language);
+        return <div key={trap.code} className="naming-trap" role="row">
+          <span role="cell"><b className="naming-language-code">{trap.code}</b></span>
+          <span role="cell">{regions?.of(trap.country) ?? trap.country}</span>
+          <span role="cell" className={read ? "is-other" : "is-none"}>{read ? t("nhTrapReadsAs", languageName(read, locale)) : t("nhTrapReadsNone")}</span>
+          <span role="cell" className="naming-trap-write"><span>{language ? languageName(language, locale) : trap.language}:</span><code>{trap.write}</code><span>{t("nhOr")}</span><code>{trap.language}</code><CopyButton value={trap.write} /></span>
+        </div>;
+      })}
+    </div>
+    <p className="naming-country-note">{t("nhCountryNote", COUNTRY_NAME_TRAPS.join(", "))}</p>
+  </section>;
+}
+
 function LanguageList() {
   const { t, locale } = useExtractorI18n();
   const [query, setQuery] = useState("");
@@ -232,6 +302,8 @@ export function NamingHelpDialog({ onClose }: { onClose: () => void }) {
         <p>{t("nhMainText")}</p>
       </div>
 
+      <CountryTraps />
+
       <h3 className="naming-section-title"><ListChecks size={17} /> {t("nhFormats")}</h3>
       <div className="naming-formats">{FORMATS.map(([title, body]) => <div key={title} className="naming-format"><b>{t(title)}</b><span>{t(body)}</span></div>)}</div>
 
@@ -250,7 +322,7 @@ export function NamingHelpDialog({ onClose }: { onClose: () => void }) {
         return <div key={mistake.kind} className="naming-mistake">
           <b>{t(title)}</b><span>{t(body, mistake.files.join(", "))}</span>
           <div className="naming-mistake-pair">
-            <span className="is-wrong"><XCircle size={14} /><code>{mistake.kind === "same-name" ? mistake.files.join(" · ") : mistake.ad}</code></span>
+            <span className="is-wrong"><XCircle size={14} /><code>{SHOWN_BY_FILES.has(mistake.kind) ? mistake.files.join(" · ") : mistake.ad}</code></span>
             <span className="is-right"><CheckCircle2 size={14} /><code>{mistake.fix}</code><CopyButton value={mistake.fix.split("/").pop() ?? mistake.fix} /></span>
           </div>
         </div>;

@@ -860,6 +860,11 @@ function assignByAd(openRows: RowSlot[], openFiles: FileSlot[], hasTarget: (file
   }
   for (const slots of ads.values()) {
     if (given.has(slots)) continue;
+    // Several free files carry the ad's own number (German_AT_1, German_CH_1, German_DE_1 for German_1): copies made per
+    // country, not spares to take in order. Taking the first would quietly give every German ad the Austrian creative
+    // (owner 03.12), so the row stays at «Подходят несколько файлов» and the naming card names the countries.
+    const variant = slots[0].variant;
+    if (variant !== null && pool.filter((candidate) => candidate.variant === variant).length > 1) continue;
     const pick = pool.find((candidate) => variantsCompatible(slots[0].variant, candidate.variant));
     if (!pick) continue;
     given.set(slots, pick);
