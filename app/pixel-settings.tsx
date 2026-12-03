@@ -96,7 +96,7 @@ export default function PixelSettings({ summary, choice, onChoice, report, token
         <div><small>Пиксель</small><b>{summary.oldPixelIds.length ? summary.oldPixelIds.map((id) => pixelName(id) ? `${pixelName(id)} · ${id}` : id).join(", ") : "нет"}</b></div>
         <div><small>Событие оптимизации</small><b>{summary.events.length ? summary.events.map((item) => `${eventLabel(item.value)}${many(item.adSets)}`).join(", ") : "нет"}</b></div>
         <div><small>Окна атрибуции (Attribution Spec)</small><b>{summary.attributions.length ? summary.attributions.map((item) => `${windowsLabel(item.value)}${summary.attributions.length > 1 ? many(item.adSets) : ""}`).join("; ") : "нет"}</b></div>
-        <div><small>Стандартная или инкрементальная</small><b>{summary.incrementalColumn ? `колонка «${summary.incrementalColumn}»: ${summary.incremental.map((item) => `${item.value}${many(item.adSets)}`).join(", ") || "нет"}` : "в файле не записана"}</b></div>
+        <div><small>Модель: стандартная или инкрементальная</small><b>{summary.incrementalColumn ? `колонка «${summary.incrementalColumn}»: ${summary.incremental.map((item) => `${item.value}${many(item.adSets)}`).join(", ") || "нет"}` : "Meta не выгружает её в файл — смотрите в Ads Manager"}</b></div>
       </div>
 
       <div className="pixel-grid">
@@ -127,7 +127,7 @@ export default function PixelSettings({ summary, choice, onChoice, report, token
       </span></div>
       {summary.attributions.length > 0 && <div className="pixel-note"><Info size={16} /><span>{summary.incrementalColumn
         ? `Модель атрибуции из колонки «${summary.incrementalColumn}» сохранится как в исходной кампании.`
-        : "Стандартная или инкрементальная атрибуция в «Attribution Spec» не записывается: у обеих там одни и те же окна, а модель Meta хранит отдельно. После импорта проверьте модель атрибуции в настройках адсетов."}</span></div>}
+        : "Окна атрибуции в файле есть и сохраняются как в исходной кампании. А стандартная она или инкрементальная, Meta в экспорт не пишет: такой колонки нет, и «Attribution Spec» у обеих одинаковый. После импорта проверьте модель в настройках адсетов."}</span></div>}
     </div>
   </section>;
 }
