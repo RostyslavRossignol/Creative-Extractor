@@ -1,26 +1,21 @@
 "use client";
 
-import { Fragment, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import JSZip from "jszip";
 import {
   AlertCircle, ArrowRight, Check, CheckCircle2, ChevronDown, CircleHelp,
   BookOpen, Clipboard, Code2, Database, Download, FileArchive, FileSpreadsheet,
-  Image as ImageIcon, KeyRound, Languages, Link2, Loader2, LockKeyhole, RotateCcw,
-  Search, Server, Settings2, ShieldCheck, Smartphone, Sparkles, Trash2, UploadCloud, Video, X,
+  Image as ImageIcon, KeyRound, Link2, Loader2, LockKeyhole, RotateCcw,
+  Search, Server, Settings2, ShieldCheck, Sparkles, Trash2, UploadCloud, Video, X,
 } from "lucide-react";
 import {
-  analyzeName, buildMappings, cleanMetaExport, createCreativeFile, createOutputRows, createReportCsv,
-  detectColumns, LANGUAGE_DEFINITIONS, NAMING_COLUMNS, outputFileName, parseCsvFile, replaceInNamingColumns, serializeCsv,
+  buildMappings, cleanMetaExport, createCreativeFile, createOutputRows, createReportCsv,
+  detectColumns, NAMING_COLUMNS, outputFileName, parseCsvFile, replaceInNamingColumns, serializeCsv,
   type CleanupReport, type ColumnSelection, type CreativeFile, type EncodingMode,
   type MappingOptions, type MappingStatus, type NamingReplacementReport,
   type NamingScope, type ParsedCsv,
 } from "./lib/mapper";
-import {
-  applyLinks, buildLinkPlan, countFilledCells, defaultLanguageSlug, detectLinkColumns, detectRowLanguages,
-  existingLanguageSegment, hasLanguagePlaceholder, insertLanguage, LANGUAGE_SOURCE_LABELS,
-  type LinkColumns, type PwaService,
-} from "./lib/pwa-links";
 import {
   extractAdAccountId, fetchAllAdImages,
   inferAdAccountIds, matchFilesToMetaImages, runWithConcurrency, uploadAdImage, verifyAdAccountAccess,
@@ -49,10 +44,6 @@ type MetaUploadItem = {
   attempts: number;
 };
 const TOKEN_STORAGE_KEY = "creative-extractor:meta-access-token";
-const SERVICE_STORAGE_KEY = "creative-extractor:pwa-service";
-const SLUGS_STORAGE_KEY = "creative-extractor:fakeplay-language-slugs";
-const KNOWN_LANGUAGE_SLUGS = LANGUAGE_DEFINITIONS.map((definition) => defaultLanguageSlug(definition.code));
-const EMPTY_LINK_COLUMNS: LinkColumns = { link: "", urlTags: "" };
 const ASSET_BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH?.replace(/\/$/, "") ?? "";
 const SIMPLE_GUIDE_VIDEO_SRC = `${ASSET_BASE_PATH}/creative-extractor-simple-guide.mp4`;
 const SIMPLE_GUIDE_VIDEO_POSTER = `${ASSET_BASE_PATH}/creative-extractor-simple-guide-poster.jpg`;
@@ -66,10 +57,6 @@ function formatBytes(bytes: number) {
   const units = ["Б", "КБ", "МБ", "ГБ"];
   const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   return `${(bytes / 1024 ** index).toFixed(index ? 1 : 0)} ${units[index]}`;
-}
-// "в 1 объявлении", "в 21 строке", but "в 5 объявлениях".
-function inCount(count: number, one: string, many: string) {
-  return `в ${count} ${count % 10 === 1 && count % 100 !== 11 ? one : many}`;
 }
 
 // <body> is zoomed on wide screens, and floating layers are portaled into it.
@@ -345,16 +332,6 @@ export default function Home() {
   const [apiLogs, setApiLogs] = useState<MetaApiLogEntry[]>([]);
   const [showApiLogs, setShowApiLogs] = useState(false);
   const [logCopied, setLogCopied] = useState(false);
-  // No default: the user picks the service before uploading, so a Skak
-  // campaign never silently gets Fakeplay links and vice versa.
-  const [pwaService, setPwaService] = useState<PwaService | null>(null);
-  const [linkTemplate, setLinkTemplate] = useState("");
-  const [languageSlugs, setLanguageSlugs] = useState<Record<string, string>>({});
-  const [linkOverrides, setLinkOverrides] = useState<Record<string, string>>({});
-  const [linkColumns, setLinkColumns] = useState<LinkColumns>(EMPTY_LINK_COLUMNS);
-  const [clearUrlTags, setClearUrlTags] = useState(true);
-  const [preferencesReady, setPreferencesReady] = useState(false);
-  const isFakeplay = pwaService === "fakeplay";
 
   const clearPreviewUrls = useCallback(() => {
     previewUrlListRef.current.forEach((url) => URL.revokeObjectURL(url));
@@ -389,38 +366,6 @@ export default function Home() {
     }
   }, [token, tokenStorageReady]);
 
-  // The PWA service survives a reload of this tab only: a new tab asks again,
-  // so the choice is always made on purpose. Edited language paths are kept in
-  // the browser. The link itself is not saved: it carries the pixel of one ad
-  // account and must not leak into the next campaign.
-  useEffect(() => {
-    const restorePreferences = window.setTimeout(() => {
-      try {
-        const savedService = window.sessionStorage.getItem(SERVICE_STORAGE_KEY);
-        if (savedService === "fakeplay" || savedService === "standard") setPwaService(savedService);
-        const savedSlugs = JSON.parse(window.localStorage.getItem(SLUGS_STORAGE_KEY) ?? "{}") as unknown;
-        if (savedSlugs && typeof savedSlugs === "object" && !Array.isArray(savedSlugs)) {
-          setLanguageSlugs(Object.fromEntries(Object.entries(savedSlugs).filter((entry): entry is [string, string] => typeof entry[1] === "string")));
-        }
-      } catch {
-        // Storage can be unavailable or hold a broken value; defaults still work.
-      } finally {
-        setPreferencesReady(true);
-      }
-    }, 0);
-    return () => window.clearTimeout(restorePreferences);
-  }, []);
-
-  useEffect(() => {
-    if (!preferencesReady) return;
-    try {
-      if (pwaService) window.sessionStorage.setItem(SERVICE_STORAGE_KEY, pwaService);
-      window.localStorage.setItem(SLUGS_STORAGE_KEY, JSON.stringify(languageSlugs));
-    } catch {
-      // Only persistence is lost; the page keeps working.
-    }
-  }, [pwaService, languageSlugs, preferencesReady]);
-
   useEffect(() => {
     if (!showInstructions) return;
     const closeOnEscape = (event: KeyboardEvent) => {
@@ -436,7 +381,6 @@ export default function Home() {
   }, [showInstructions]);
 
   const loadCsv = useCallback(async (file: File) => {
-    if (!pwaService) { setError("Сначала выберите PWA-сервис: Стандарт или Fakeplay."); return; }
     if (!/\.(csv|txt)$/i.test(file.name)) { setError("Для таблицы нужен файл CSV или TXT."); return; }
     setBusy("csv"); setError(null);
     try {
@@ -445,7 +389,6 @@ export default function Home() {
       const detected = detectColumns(cleaned.csv.headers);
       const inferredIds = inferAdAccountIds(cleaned.csv, detected.source);
       setCsv(cleaned.csv); setCsvSourceFile(file); setColumns(detected); setManualOverrides({});
-      setLinkColumns(detectLinkColumns(cleaned.csv.headers)); setLinkOverrides({});
       setCleanupReport(cleaned.report); setSourceFormat(`${parsed.encoding.toUpperCase()} · ${parsed.delimiter === "\t" ? "TAB" : "CSV"}`);
       setRenameFind(""); setRenameReplace(""); setRenameReport(null); setRenameUndoCsv(null);
       setMetaImages([]); setMetaMatches([]); setUploadResults([]); setMetaCheckedAt(null); setApiLogs([]); setShowApiLogs(false);
@@ -453,10 +396,9 @@ export default function Home() {
       else { setAccountId(""); setAccountIdSource(""); }
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось прочитать CSV."); }
     finally { setBusy(null); }
-  }, [encoding, pwaService]);
+  }, [encoding]);
 
   const loadZip = useCallback(async (file: File) => {
-    if (!pwaService) { setError("Сначала выберите PWA-сервис: Стандарт или Fakeplay."); return; }
     if (!/\.zip$/i.test(file.name)) { setError("Для креативов нужен ZIP-архив."); return; }
     setBusy("zip"); setError(null);
     try {
@@ -494,7 +436,7 @@ export default function Home() {
       setMetaImages([]); setMetaMatches([]); setUploadResults([]); setMetaCheckedAt(null); setApiLogs([]); setShowApiLogs(false);
     } catch (reason) { setError(reason instanceof Error ? reason.message : "Не удалось открыть ZIP-архив."); }
     finally { setBusy(null); }
-  }, [clearPreviewUrls, pwaService]);
+  }, [clearPreviewUrls]);
 
   const mappings = useMemo(() => !csv || !columns.source || !creatives.length ? [] : buildMappings(csv, creatives, columns, options, manualOverrides), [csv, creatives, columns, options, manualOverrides]);
   // Creatives no ad received, with the reason shown in the diagnostics block.
@@ -552,20 +494,7 @@ export default function Home() {
   const uploadComplete = Boolean(imageCount > 0 && uploadStats.total === imageCount && uploadStats.uploaded === imageCount);
   const metaReady = Boolean(hasBothFiles && (imageCount === 0 || (metaMatches.length === imageCount && metaStats.matched === imageCount && Boolean(columns.imageHash))));
   const hashByFileId = useMemo(() => Object.fromEntries(metaMatches.flatMap((match) => match.image ? [[match.fileId, `${accountId.replace(/^act_/i, "")}:${match.image.hash}`]] : [])), [metaMatches, accountId]);
-  const rowLanguages = useMemo(() => csv && isFakeplay ? detectRowLanguages(csv, columns.source, analyzeName) : [], [csv, columns.source, isFakeplay]);
-  const linkPlan = useMemo(() => buildLinkPlan(rowLanguages, { template: linkTemplate, slugs: languageSlugs, overrides: linkOverrides, knownSlugs: KNOWN_LANGUAGE_SLUGS }), [rowLanguages, linkTemplate, languageSlugs, linkOverrides]);
-  const templateLanguage = useMemo(() => linkPlan.template.error ? null : existingLanguageSegment(linkPlan.template.value, KNOWN_LANGUAGE_SLUGS), [linkPlan.template]);
-  const urlTagsFilled = useMemo(() => csv && isFakeplay ? countFilledCells(csv, linkColumns.urlTags) : 0, [csv, isFakeplay, linkColumns.urlTags]);
-  const linkBlocker = useMemo(() => {
-    if (!isFakeplay || !csv) return null;
-    if (!linkColumns.link) return "В CSV не выбрана колонка Link — укажите её в настройках колонок.";
-    if (linkPlan.unresolved.length) return `Не определён язык для ссылки ${inCount(linkPlan.unresolved.length, "объявлении", "объявлениях")}.`;
-    if (!linkPlan.languages.length) return "В CSV не найдено объявлений для ссылок.";
-    const broken = linkPlan.languages.find((language) => language.error);
-    if (broken) return broken.custom ? `Проверьте свою ссылку для ${broken.code}: ${broken.error}.` : `${broken.error}.`;
-    return null;
-  }, [isFakeplay, csv, linkColumns.link, linkPlan]);
-  const finalBlockers = blockers || !metaReady || videoCount > 0 || Boolean(linkBlocker);
+  const finalBlockers = blockers || !metaReady || videoCount > 0;
   const apiLogJson = useMemo(() => JSON.stringify({
     account_id: accountId.replace(/^act_/i, ""),
     graph_version: graphVersion,
@@ -669,24 +598,8 @@ export default function Home() {
 
   const handleDownloadCsv = () => {
     if (!csv || finalBlockers) return;
-    const rows = createOutputRows(csv, mappings, columns, options, hashByFileId);
-    const finalRows = isFakeplay ? applyLinks(csv.headers, rows, linkColumns, linkPlan.linkByRow, clearUrlTags && urlTagsFilled > 0) : rows;
-    downloadText(serializeCsv(csv, finalRows), outputFileName(csv.fileName));
+    downloadText(serializeCsv(csv, createOutputRows(csv, mappings, columns, options, hashByFileId)), outputFileName(csv.fileName));
   };
-  const setLanguageSlug = (code: string, slug: string) => {
-    const value = slug.trim().toLocaleLowerCase();
-    setLanguageSlugs((current) => {
-      const next = { ...current };
-      if (!value || value === defaultLanguageSlug(code)) delete next[code];
-      else next[code] = value;
-      return next;
-    });
-  };
-  const resetLinkOverride = (code: string) => setLinkOverrides((current) => {
-    const next = { ...current };
-    delete next[code];
-    return next;
-  });
   const handleCopyLog = async () => {
     try {
       await navigator.clipboard.writeText(apiLogJson);
@@ -728,7 +641,6 @@ export default function Home() {
     setManualOverrides({}); setError(null); setFilter("all"); setQuery(""); setAccountId("");
     setCleanupReport(null); setSourceFormat(""); setRenameFind(""); setRenameReplace(""); setRenameScopes(defaultNamingScopes); setRenameReport(null); setRenameUndoCsv(null);
     setAccountIdSource(""); setMetaImages([]); setMetaMatches([]); setMetaCheckedAt(null); setApiLogs([]); setShowApiLogs(false); setLogCopied(false);
-    setLinkTemplate(""); setLinkOverrides({}); setLinkColumns(EMPTY_LINK_COLUMNS); setClearUrlTags(true);
   };
 
   return <main>
@@ -743,10 +655,9 @@ export default function Home() {
 
     {showInstructions && <div className="instructions-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowInstructions(false); }}>
       <section className="instructions-dialog" role="dialog" aria-modal="true" aria-labelledby="instructions-title">
-        <div className="instructions-head"><div className="instructions-heading-icon"><BookOpen size={22} /></div><div><span>Версия 1.9.0</span><h2 id="instructions-title">Подготовка CSV и загрузка креативов</h2></div><button type="button" onClick={() => setShowInstructions(false)} aria-label="Закрыть инструкцию"><X size={19} /></button></div>
+        <div className="instructions-head"><div className="instructions-heading-icon"><BookOpen size={22} /></div><div><span>Версия 1.8.0</span><h2 id="instructions-title">Подготовка CSV и загрузка креативов</h2></div><button type="button" onClick={() => setShowInstructions(false)} aria-label="Закрыть инструкцию"><X size={19} /></button></div>
         <div className="instructions-ip"><Server size={20} /><div><strong>Сначала откройте нужный профиль в приложении AdsPower</strong><p>Открывайте Creative Extractor внутри того же браузерного профиля AdsPower и с того же закреплённого IP/прокси, с которых вы входите в Ads Manager и выполняете залив в нужный рекламный аккаунт (King). Профиль AdsPower и его IP должны соответствовать именно тому аккаунту, с которого вы заливаетесь.</p></div></div>
-        <div className="instructions-update"><Languages size={19} /><div><b>Новое в 1.9.0: режим Fakeplay</b><span>В начале страницы выберите PWA-сервис. Для Fakeplay сервис сам вставит язык каждого объявления в ссылку (domain.com/de, domain.com/pl) и запишет её в колонку Link. Для Skak и других PWA всё работает как раньше.</span></div></div>
-        <div className="instructions-update"><UploadCloud size={19} /><div><b>Автоматическая загрузка изображений</b><span>JPG и PNG из ZIP теперь можно загрузить прямо в выбранный рекламный кабинет. Старый режим поиска уже загруженных изображений также полностью сохранён.</span></div></div>
+        <div className="instructions-update"><UploadCloud size={19} /><div><b>Новое: автоматическая загрузка изображений</b><span>JPG и PNG из ZIP теперь можно загрузить прямо в выбранный рекламный кабинет. Старый режим поиска уже загруженных изображений также полностью сохранён.</span></div></div>
 
         <section className="instruction-section">
           <div className="instruction-section-title"><span>01</span><div><b>Подготовьте файлы</b><small>Общие шаги для обоих режимов</small></div></div>
@@ -798,17 +709,7 @@ export default function Home() {
         </div>
 
         <section className="instruction-section">
-          <div className="instruction-section-title"><span>05</span><div><b>Fakeplay: ссылка с языком</b><small>Только если в начале страницы выбран Fakeplay</small></div></div>
-          <ol className="instruction-checklist">
-            <li><b>1</b><span>В блоке «С каким PWA-сервисом работаете?» выберите <strong>Fakeplay</strong>. Для Skak и других PWA, которые сами определяют язык, оставьте <strong>Стандарт</strong>.</span></li>
-            <li><b>2</b><span>Вставьте ссылку из объявления с пикселем аккаунта и макросами: <code>{"https://domain.com/?pixel=…&ad_name={{ad.name}}&…"}</code>. Нужен домен, который вы ставите в объявление, а не домен из нейминга PWA.</span></li>
-            <li><b>3</b><span>Сервис определит язык каждого объявления по неймингу, как для креативов, и вставит его сразу после домена: <code>domain.com/de?pixel=…</code>, <code>domain.com/pl?pixel=…</code>. Готовая ссылка попадёт в колонку Link.</span></li>
-            <li><b>4</b><span>Проверьте таблицу языков. Путь можно исправить (например, <code>pt</code> вместо <code>pt-br</code>), а ссылку любого языка заменить своей.</span></li>
-          </ol>
-        </section>
-
-        <section className="instruction-section">
-          <div className="instruction-section-title"><span>06</span><div><b>Импортируйте результат в Meta</b><small>Финальная проверка перед публикацией</small></div></div>
+          <div className="instruction-section-title"><span>05</span><div><b>Импортируйте результат в Meta</b><small>Финальная проверка перед публикацией</small></div></div>
           <ol className="instruction-checklist">
             <li><b>1</b><span>В Ads Manager выберите импорт объявлений и загрузите готовый CSV из Creative Extractor.</span></li>
             <li><b>2</b><span>Откройте Preview и проверьте названия, изображения, кабинеты и отсутствие ошибок <code>Image Not Found</code>.</span></li>
@@ -821,7 +722,7 @@ export default function Home() {
       </section>
     </div>}
 
-    <section className="release-notice" aria-label="Обновление Creative Extractor v1.9.0"><span className="release-badge">Новое · v1.9.0</span><Languages size={22} /><div><strong>Режим Fakeplay: язык объявления автоматически подставляется в ссылку</strong><span>Открывайте сервис в том же профиле AdsPower и с закреплённого IP/прокси аккаунта, с которого выполняете залив.</span></div><button type="button" onClick={() => setShowInstructions(true)}>Что изменилось</button></section>
+    <section className="release-notice" aria-label="Обновление Creative Extractor v1.8.0"><span className="release-badge">Новое · v1.8.0</span><UploadCloud size={22} /><div><strong>Добавлена ускоренная автозагрузка креативов и новая видеоинструкция</strong><span>Открывайте сервис в том же профиле AdsPower и с закреплённого IP/прокси аккаунта, с которого выполняете залив.</span></div><button type="button" onClick={() => setShowInstructions(true)}>Что изменилось</button></section>
     <section className="session-ip-notice" aria-label="Важное условие рабочего окружения"><Server size={20} /><div><strong>Открывайте сайт в нужном профиле AdsPower и с его IP</strong><span>Используйте профиль AdsPower и закреплённый за ним IP/прокси того аккаунта (King), с которого выполняете залив.</span></div><button type="button" onClick={() => setShowInstructions(true)}>Подробнее</button></section>
 
     <section className="hero" id="top">
@@ -860,34 +761,10 @@ export default function Home() {
     </section>
 
     <section className="workspace-shell">
-      <section className={`service-picker ${pwaService ? "" : "is-required"}`} aria-labelledby="service-picker-title">
-        <div className="service-picker-copy"><div className="section-kicker">Шаг 1 · PWA-сервис</div><h2 id="service-picker-title">С каким PWA-сервисом работаете?</h2><p>{pwaService ? "От выбора зависит, нужно ли подставлять язык в ссылку объявления. Выбор можно поменять в любой момент." : "Сначала выберите сервис — от этого зависит, нужно ли подставлять язык в ссылку объявления. Загрузка файлов откроется после выбора."}</p></div>
-        <div className="service-cards" role="radiogroup" aria-label="PWA-сервис">
-          <button type="button" role="radio" aria-checked={pwaService === "standard"} className={`service-card ${pwaService === "standard" ? "active" : ""}`} onClick={() => setPwaService("standard")}>
-            <span className="service-card-icon"><Smartphone size={20} /></span>
-            <span className="service-card-copy"><b>Стандарт</b><strong>Skak и другие PWA-сервисы</strong><small>Сервис сам определяет язык посетителя. Ссылка одна для всех объявлений, язык в неё подставлять не нужно.</small></span>
-            <span className="service-card-check">{pwaService === "standard" ? <Check size={14} /> : null}</span>
-          </button>
-          <button type="button" role="radio" aria-checked={pwaService === "fakeplay"} className={`service-card service-card--fakeplay ${pwaService === "fakeplay" ? "active" : ""}`} onClick={() => setPwaService("fakeplay")}>
-            <span className="service-card-icon"><Languages size={20} /></span>
-            <span className="service-card-copy"><b>Fakeplay</b><strong>Язык подставляется в ссылку</strong><small>Вставьте готовую ссылку с макросами — сервис сам добавит язык каждого объявления после домена: <code>domain.com/de</code>, <code>domain.com/pl</code>.</small></span>
-            <span className="service-card-check">{pwaService === "fakeplay" ? <Check size={14} /> : null}</span>
-          </button>
-        </div>
-      </section>
       <div className="meta-import-rule"><AlertCircle size={21} /><div><strong>Выберите простой или автоматический способ получения Image Hash</strong><p>В резервном режиме заранее загрузите изображения в Meta и найдите их по именам. В новом режиме сервис сам загрузит JPG/PNG из ZIP через официальный API. Неоднозначные совпадения и ошибки будут остановлены для ручной проверки.</p></div></div>
-      <div className="step-strip">{([
-        { label: pwaService === "fakeplay" ? "Fakeplay" : pwaService === "standard" ? "Стандарт" : "Сервис", done: Boolean(pwaService), active: !pwaService },
-        { label: "Исходный CSV", done: Boolean(csv), active: Boolean(pwaService && !csv) },
-        { label: "Подготовка", done: Boolean(csv), active: false },
-        ...(isFakeplay ? [{ label: "Ссылки", done: Boolean(csv && !linkBlocker), active: Boolean(csv && linkBlocker) }] : []),
-        { label: "ZIP", done: Boolean(zipSourceFile), active: Boolean(csv && !zipSourceFile) },
-        { label: "Хэши", done: metaReady, active: hasBothFiles && !metaReady },
-        { label: "Скачать", done: false, active: metaReady && !linkBlocker },
-      ]).map((step, index) => <Fragment key={step.label}>{index > 0 && <ArrowRight size={15} />}<span className={step.done ? "done" : step.active ? "active" : ""}><b>{step.done ? <Check size={14} /> : index + 1}</b> {step.label}</span></Fragment>)}</div>
-      {!pwaService && <div className="upload-lock"><AlertCircle size={16} /><span>Сначала выберите PWA-сервис выше: <b>Стандарт</b> (Skak и другие) или <b>Fakeplay</b>.</span></div>}
-      <div className={`upload-grid ${pwaService ? "" : "is-locked"}`} aria-disabled={!pwaService}>
-        <UploadCard type="csv" title="Исходный экспорт Meta" subtitle="Можно загрузить оригинальный UTF-16/TAB или уже очищенный CSV" accept=".csv,.txt,text/csv,text/plain" fileName={csvSourceFile?.name} meta={csv ? `${csv.rows.length} строк · ${csv.headers.length} колонок · готовый UTF-8 CSV` : ""} busy={busy === "csv"} onFile={loadCsv} onClear={() => { setCsv(null); setCsvSourceFile(null); setColumns({ source: "", imageFile: "", videoFile: "", imageHash: "" }); setManualOverrides({}); setLinkColumns(EMPTY_LINK_COLUMNS); setLinkOverrides({}); setCleanupReport(null); setSourceFormat(""); setRenameReport(null); setRenameUndoCsv(null); setAccountId(""); setAccountIdSource(""); resetMetaResults(); }} />
+      <div className="step-strip"><span className={csv ? "done" : "active"}><b>{csv ? <Check size={14} /> : "1"}</b> Исходный CSV</span><ArrowRight size={15} /><span className={csv ? "done" : ""}><b>{csv ? <Check size={14} /> : "2"}</b> Подготовка</span><ArrowRight size={15} /><span className={zipSourceFile ? "done" : csv ? "active" : ""}><b>{zipSourceFile ? <Check size={14} /> : "3"}</b> ZIP</span><ArrowRight size={15} /><span className={metaReady ? "done" : hasBothFiles ? "active" : ""}><b>{metaReady ? <Check size={14} /> : "4"}</b> Хэши</span><ArrowRight size={15} /><span className={metaReady ? "active" : ""}><b>5</b> Скачать</span></div>
+      <div className="upload-grid">
+        <UploadCard type="csv" title="Исходный экспорт Meta" subtitle="Можно загрузить оригинальный UTF-16/TAB или уже очищенный CSV" accept=".csv,.txt,text/csv,text/plain" fileName={csvSourceFile?.name} meta={csv ? `${csv.rows.length} строк · ${csv.headers.length} колонок · готовый UTF-8 CSV` : ""} busy={busy === "csv"} onFile={loadCsv} onClear={() => { setCsv(null); setCsvSourceFile(null); setColumns({ source: "", imageFile: "", videoFile: "", imageHash: "" }); setManualOverrides({}); setCleanupReport(null); setSourceFormat(""); setRenameReport(null); setRenameUndoCsv(null); setAccountId(""); setAccountIdSource(""); resetMetaResults(); }} />
         <UploadCard type="zip" title="ZIP с креативами" subtitle="JPG/PNG можно найти в Meta или загрузить прямо из приложения" accept=".zip,application/zip" fileName={zipSourceFile?.name} meta={zipSourceFile ? `${creatives.length} креативов · ${formatBytes(zipSourceFile.size)}` : ""} busy={busy === "zip"} onFile={loadZip} onClear={() => { clearPreviewUrls(); setZipSourceFile(null); setCreatives([]); setCreativeUploadFiles({}); setIgnoredFiles([]); setManualOverrides({}); resetMetaResults(); }} />
       </div>
       {error && <div className="notice notice--error"><AlertCircle size={18} /><span>{error}</span><button onClick={() => setError(null)} aria-label="Закрыть"><X size={16} /></button></div>}
@@ -918,39 +795,6 @@ export default function Home() {
         </div>
       </section>}
 
-      {isFakeplay && <section className="preparation-panel fakeplay-panel" aria-labelledby="fakeplay-title">
-        <div className="preparation-head">
-          <div><div className="section-kicker">Fakeplay · ссылки по языкам</div><h2 id="fakeplay-title">Ссылка с языком для каждого объявления</h2><p>Вставьте одну ссылку с пикселем и макросами. Сервис определит язык каждого объявления так же, как для креативов, вставит его сразу после домена и запишет готовую ссылку в колонку Link: <code>domain.com/de?pixel=…</code>, <code>domain.com/pl?pixel=…</code>. Ссылку любого языка можно заменить своей.</p></div>
-          {csv && <div className={`cleanup-badge ${linkBlocker ? "is-pending" : ""}`}>{linkBlocker ? <AlertCircle size={18} /> : <CheckCircle2 size={18} />}<span><b>{linkBlocker ? "Ссылки не готовы" : `Готово ссылок: ${Object.keys(linkPlan.linkByRow).length}`}</b>Языков: {linkPlan.languages.length} · колонка {linkColumns.link || "Link не выбрана"}</span></div>}
-        </div>
-        <label className="link-template">
-          <span className="control-label">Ссылка из объявления <HelpTip label="Ссылка для Fakeplay">{"Вставьте ссылку, которую ставите в объявление, вместе с пикселем и макросами. Не домен из нейминга PWA. Язык встанет сразу после домена: domain.com/de, sub.domain.com/de. Если в ссылке уже стоит язык (например, /pl), он будет заменён языком каждого объявления. Чтобы поставить язык в другое место, напишите там {lang}. Макросы {{ad.name}}, {{campaign.id}} и остальные не меняются."}</HelpTip></span>
-          <textarea value={linkTemplate} rows={3} spellCheck={false} autoComplete="off" placeholder="https://domain.com/?pixel=1234567890&ad_name={{ad.name}}&campaign_name={{campaign.name}}&campaign_id={{campaign.id}}&adset_id={{adset.id}}&ad_id={{ad.id}}&adset_name={{adset.name}}&utm_placement={{placement}}" onChange={(event) => setLinkTemplate(event.target.value)} />
-        </label>
-        <div className="link-checks">
-          {linkTemplate.trim() && linkPlan.template.error && <div className="link-check is-error"><AlertCircle size={15} /><span>{linkPlan.template.error}</span></div>}
-          {!linkPlan.template.error && linkPlan.template.warnings.map((warning) => <div key={warning} className="link-check is-warn"><AlertCircle size={15} /><span>{warning}</span></div>)}
-          {!linkPlan.template.error && <div className="link-check is-ok"><CheckCircle2 size={15} /><span>{hasLanguagePlaceholder(linkPlan.template.value) ? "Язык встанет на место {lang}." : templateLanguage ? `Язык /${templateLanguage} в ссылке будет заменён языком каждого объявления.` : "Язык встанет сразу после домена."} Пример для немецкого: <code>{insertLanguage(linkPlan.template.value, languageSlugs.DE || "de", KNOWN_LANGUAGE_SLUGS)}</code></span></div>}
-          {!csv && <div className="link-check is-muted"><FileSpreadsheet size={15} /><span>Загрузите CSV, и здесь появятся языки объявлений с готовыми ссылками.</span></div>}
-          {csv && !linkColumns.link && <div className="link-check is-error"><AlertCircle size={15} /><span>В CSV не найдена колонка Link. Выберите колонку для ссылки в настройках колонок ниже.</span></div>}
-        </div>
-        {csv && linkPlan.languages.length > 0 && <div className="hash-table-wrap link-table-wrap"><table className="link-table"><thead><tr><th>Язык</th><th>Объявлений</th><th>Путь <HelpTip label="Путь языка">Что ставится после домена. По умолчанию это код языка: de, pl, fr. Если Fakeplay ждёт другой код (например, pt вместо pt-br), исправьте его здесь — исправление запомнится в этом браузере.</HelpTip></th><th>Ссылка для объявлений этого языка</th></tr></thead><tbody>
-          {linkPlan.languages.map((language) => <tr key={language.code} className={language.error ? "row--error" : ""}>
-            <td><div className="link-lang"><b>{language.code}</b><small>{language.label}</small></div></td>
-            <td>{language.count}</td>
-            <td><input className="slug-input" value={language.slug} disabled={language.custom} spellCheck={false} aria-label={`Путь для языка ${language.code}`} onChange={(event) => setLanguageSlug(language.code, event.target.value)} /></td>
-            <td><div className="link-input-wrap"><input className={language.custom ? "is-custom" : ""} value={language.custom ? linkOverrides[language.code] ?? "" : language.link} placeholder={language.error ?? ""} spellCheck={false} aria-label={`Ссылка для языка ${language.code}`} onChange={(event) => setLinkOverrides((current) => ({ ...current, [language.code]: event.target.value }))} />{language.custom && <button type="button" className="link-reset" title="Вернуть ссылку из общей ссылки" aria-label={`Вернуть общую ссылку для ${language.code}`} onClick={() => resetLinkOverride(language.code)}><RotateCcw size={14} /></button>}</div>
-              {language.custom && <div className={`secondary-cell ${language.error ? "link-error" : ""}`}>{language.error ? `Своя ссылка: ${language.error}` : "Своя ссылка для этого языка"}</div>}</td>
-          </tr>)}
-        </tbody></table></div>}
-        {(() => {
-          const fallback = rowLanguages.filter((row) => row.adName && row.source && row.source !== "ad");
-          return fallback.length > 0 && <div className="cleanup-warning"><AlertCircle size={15} /> {inCount(fallback.length, "объявлении", "объявлениях").replace(/^в/, "В")} нет языка в Ad Name, он взят из {[...new Set(fallback.map((row) => LANGUAGE_SOURCE_LABELS[row.source!]))].join(" и ")}. Например, строка {fallback[0].sheetRow}: {fallback[0].code}.</div>;
-        })()}
-        {linkPlan.unresolved.length > 0 && <div className="link-problems"><AlertCircle size={17} /><div><b>Язык не определён {inCount(linkPlan.unresolved.length, "объявлении", "объявлениях")}</b><span>Язык не найден ни в Ad Name, ни в Ad Set Name, ни в Campaign Name. Добавьте его в нейминг через «Найти и заменить» выше.</span><ul>{linkPlan.unresolved.slice(0, 6).map((row) => <li key={row.rowIndex}>Строка {row.sheetRow}: <code>{row.adName}</code>{row.ambiguous.length ? ` — несколько языков: ${row.ambiguous.join(", ")}` : ""}</li>)}</ul>{linkPlan.unresolved.length > 6 && <span>И ещё {linkPlan.unresolved.length - 6}.</span>}</div></div>}
-        {urlTagsFilled > 0 && <label className="toggle-row link-tags-toggle"><input type="checkbox" checked={clearUrlTags} onChange={(event) => setClearUrlTags(event.target.checked)} /><span><span className="toggle-heading"><b>Очищать {linkColumns.urlTags}</b><HelpTip label="URL Tags">Meta добавляет параметры из этой колонки к ссылке объявления, поэтому старые метки другого сервиса попадут в ссылку Fakeplay. Оставьте включённым, если все нужные параметры уже есть в ссылке.</HelpTip></span><small>Заполнено {inCount(urlTagsFilled, "строке", "строках")}. Meta добавит эти параметры к ссылке</small></span></label>}
-      </section>}
-
       {csv && <div className="settings-block">
         <button className="settings-toggle" type="button" onClick={() => setShowSettings((value) => !value)}><span><Settings2 size={17} /> Настройки колонок и безопасности</span><span className="settings-summary">Источник: {columns.source || "не найден"}</span><ChevronDown className={showSettings ? "rotated" : ""} size={18} /></button>
         {showSettings && <div className="settings-content">
@@ -960,8 +804,6 @@ export default function Home() {
             <SelectField label="Image File Name" help="Колонка, куда записывается точное имя JPG/PNG-файла из загруженного ZIP. Meta использует это имя при массовом импорте вместе с Image Hash." value={columns.imageFile} options={csv.headers} optional onChange={(imageFile) => setColumns((value) => ({ ...value, imageFile }))} />
             <SelectField label="Video File Name" help="Колонка для имени видеофайла. В текущем режиме автоматическое получение хэшей работает для изображений; видео потребует отдельной API-логики." value={columns.videoFile} options={csv.headers} optional onChange={(videoFile) => setColumns((value) => ({ ...value, videoFile }))} />
             <SelectField label="Image Hash" help="Колонка, куда записывается идентификатор изображения из медиатеки выбранного рекламного кабинета. Сервис получает его через официальный Meta Graph API." value={columns.imageHash} options={csv.headers} optional onChange={(imageHash) => setColumns((value) => ({ ...value, imageHash }))} />
-            {isFakeplay && <SelectField label="Ссылка (Fakeplay)" help="Колонка, куда записывается ссылка с языком объявления. В экспорте Meta это Link: адрес сайта, на который ведёт объявление." value={linkColumns.link} options={csv.headers} optional onChange={(link) => setLinkColumns((value) => ({ ...value, link }))} />}
-            {isFakeplay && <SelectField label="URL Tags (Fakeplay)" help="Колонка с параметрами, которые Meta добавляет к ссылке. Сервис может очистить её, чтобы старые метки не попали в ссылку Fakeplay." value={linkColumns.urlTags} options={csv.headers} optional onChange={(urlTags) => setLinkColumns((value) => ({ ...value, urlTags }))} />}
           </div>
           <div className="toggle-grid">
             <label className="toggle-row"><input type="checkbox" checked={options.clearImageHash} onChange={(event) => setOptions((value) => ({ ...value, clearImageHash: event.target.checked }))} /><span><span className="toggle-heading"><b>Очищать старый Image Hash</b><HelpTip label="Очищать старый Image Hash">Удаляет хэш прежнего креатива из исходной кампании. После успешной сверки в эту же строку будет записан новый хэш изображения из выбранного кабинета.</HelpTip></span><small>Новый хеш будет записан после успешной сверки Meta</small></span></label>
@@ -1015,7 +857,7 @@ export default function Home() {
               const isError = ["missing", "ambiguous", "no-language"].includes(mapping.status);
               return <tr key={mapping.rowIndex} className={isError ? "row--error" : ""}>
                 <td className="row-number">{mapping.sheetRow}</td>
-                <td><div className="primary-cell" title={mapping.sourceName}>{mapping.sourceName || "—"}</div><div className="secondary-cell">{mapping.reason}</div>{isFakeplay && mapping.status !== "skipped" && <div className={`link-cell ${linkPlan.linkByRow[mapping.rowIndex] ? "" : "is-missing"}`} title={linkPlan.linkByRow[mapping.rowIndex]}><Link2 size={11} /><span>{linkPlan.linkByRow[mapping.rowIndex] ?? "Ссылка Fakeplay не готова"}</span></div>}</td>
+                <td><div className="primary-cell" title={mapping.sourceName}>{mapping.sourceName || "—"}</div><div className="secondary-cell">{mapping.reason}</div></td>
                 <td><div className="key-cell">{mapping.analysis.languageCode ?? "?"}<span>:</span>{mapping.analysis.variant ?? "?"}</div></td>
                 <td><CreativePicker key={`${mapping.rowIndex}:${mapping.file?.id ?? "empty"}:${mapping.status}`} rowNumber={mapping.sheetRow} creatives={creatives} file={mapping.file} previewUrls={previewUrls} selectedId={manualOverrides[mapping.rowIndex]}
                   onSelect={(fileId) => setManualOverrides((value) => fileId ? ({ ...value, [mapping.rowIndex]: fileId }) : Object.fromEntries(Object.entries(value).filter(([key]) => Number(key) !== mapping.rowIndex)))} /></td>
@@ -1025,13 +867,13 @@ export default function Home() {
           </tbody></table>{filteredMappings.length > 500 && <div className="table-limit">Показаны первые 500 из {filteredMappings.length} строк. Используйте поиск и фильтры.</div>}{!filteredMappings.length && <div className="empty-table">Нет строк, соответствующих фильтру.</div>}</div>
         </section>
 
-        <div className={`download-panel ${finalBlockers ? "is-blocked" : ""}`}><div className="download-copy"><div className="download-icon">{finalBlockers ? <AlertCircle size={22} /> : <Check size={22} />}</div><div><strong>{finalBlockers ? "Готовый CSV пока заблокирован" : "CSV с подтверждёнными хешами готов"}</strong><span>{blockers ? "Сначала устраните ошибки сопоставления объявлений и файлов." : linkBlocker ? `Fakeplay: ${linkBlocker}` : videoCount ? "Видео пока не поддерживаются этим API-режимом." : !metaReady ? (metaMode === "upload" ? "Вставьте токен с ads_management и загрузите все изображения в выбранный кабинет." : "Вставьте токен и добейтесь точного совпадения каждого изображения.") : `В ${imageCount} строках будут заполнены Image File Name и Image Hash.${isFakeplay ? ` ${inCount(Object.keys(linkPlan.linkByRow).length, "строке", "строках").replace(/^в/, "В")} будет записана ссылка Fakeplay с языком.` : ""}`}</span></div></div><div className="download-actions"><button className="secondary-button" type="button" onClick={() => csv && downloadText("\ufeff" + createReportCsv(mappings, isFakeplay ? linkPlan.linkByRow : undefined), "creative_mapping_report.csv")}><Download size={16} /> Отчёт</button><button className="primary-button" type="button" onClick={handleDownloadCsv} disabled={finalBlockers}><FileSpreadsheet size={16} /> Скачать готовый CSV</button></div></div>
+        <div className={`download-panel ${finalBlockers ? "is-blocked" : ""}`}><div className="download-copy"><div className="download-icon">{finalBlockers ? <AlertCircle size={22} /> : <Check size={22} />}</div><div><strong>{finalBlockers ? "Готовый CSV пока заблокирован" : "CSV с подтверждёнными хешами готов"}</strong><span>{blockers ? "Сначала устраните ошибки сопоставления объявлений и файлов." : videoCount ? "Видео пока не поддерживаются этим API-режимом." : !metaReady ? (metaMode === "upload" ? "Вставьте токен с ads_management и загрузите все изображения в выбранный кабинет." : "Вставьте токен и добейтесь точного совпадения каждого изображения.") : `В ${imageCount} строках будут заполнены Image File Name и Image Hash.`}</span></div></div><div className="download-actions"><button className="secondary-button" type="button" onClick={() => csv && downloadText("\ufeff" + createReportCsv(mappings), "creative_mapping_report.csv")}><Download size={16} /> Отчёт</button><button className="primary-button" type="button" onClick={handleDownloadCsv} disabled={finalBlockers}><FileSpreadsheet size={16} /> Скачать готовый CSV</button></div></div>
         {!finalBlockers && <section className="meta-steps"><div className="section-kicker">Финальный шаг</div><h2>Импортируйте только готовый CSV</h2><div className="meta-step-grid"><div><b>1</b><span><strong>Проверьте файл</strong><small>В колонках уже стоят точные имена и хеши из выбранного кабинета.</small></span></div><div><b>2</b><span><strong>Import ads</strong><small>В Ads Manager выберите готовый CSV.</small></span></div><div><b>3</b><span><strong>Preview</strong><small>Убедитесь, что Meta показала изображения без Image Not Found.</small></span></div><div><b>4</b><span><strong>Import</strong><small>Завершите импорт кампании.</small></span></div></div><p className="meta-steps-note">Повторно добавлять ZIP в Images не требуется: CSV ссылается на изображения по хешам этого рекламного кабинета.</p></section>}
       </>}
       {(csv || zipSourceFile) && <button className="reset-button" onClick={reset}><RotateCcw size={15} /> Начать заново</button>}
     </section>
 
     <section className="how-it-works"><div><span>01</span><strong>Загрузите экспорт Meta</strong><p>Поддерживается оригинальный UTF-16/TAB без ручной конвертации.</p></div><div><span>02</span><strong>Обновите нейминги</strong><p>Очистка выполнится автоматически, а массовая замена работает как Ctrl+H.</p></div><div><span>03</span><strong>Получите хэши</strong><p>Найдите готовые изображения в Meta или загрузите JPG/PNG прямо из ZIP.</p></div><div><span>04</span><strong>Скачайте CSV</strong><p>Готовый файл можно сразу импортировать в Ads Manager.</p></div></section>
-    <footer><span>Creative Extractor · v1.9.0</span><span>Файлы обрабатываются локально. Токен хранится только до закрытия текущей вкладки.</span></footer>
+    <footer><span>Creative Extractor · v1.8.0</span><span>Файлы обрабатываются локально. Токен хранится только до закрытия текущей вкладки.</span></footer>
   </main>;
 }

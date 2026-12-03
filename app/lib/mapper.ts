@@ -1067,13 +1067,7 @@ export function serializeCsv(csv: ParsedCsv, rows: string[][]): string {
   const body = Papa.unparse([csv.headers, ...rows], { delimiter: csv.delimiter, newline: csv.linebreak, quotes: false });
   return `${csv.hadBom ? "\ufeff" : ""}${body}`;
 }
-// With `linkByRow` (Fakeplay mode) the report also lists the link of every ad.
-export function createReportCsv(mappings: RowMapping[], linkByRow?: Record<number, string>): string {
-  const header = ["CSV row", "Ad Name", "Language", "Variant", "Creative file", "Status", "Comment"];
-  const rows = mappings.map((mapping) => {
-    const row: Array<string | number> = [mapping.sheetRow, mapping.sourceName, mapping.analysis.languageCode ?? "", mapping.analysis.variant ?? "", mapping.file?.name ?? "", mapping.status, mapping.reason];
-    return linkByRow ? [...row, linkByRow[mapping.rowIndex] ?? ""] : row;
-  });
-  return Papa.unparse([linkByRow ? [...header, "Link"] : header, ...rows], { newline: "\r\n" });
+export function createReportCsv(mappings: RowMapping[]): string {
+  return Papa.unparse([["CSV row", "Ad Name", "Language", "Variant", "Creative file", "Status", "Comment"], ...mappings.map((mapping) => [mapping.sheetRow, mapping.sourceName, mapping.analysis.languageCode ?? "", mapping.analysis.variant ?? "", mapping.file?.name ?? "", mapping.status, mapping.reason])], { newline: "\r\n" });
 }
 export function outputFileName(inputName: string): string { return `${inputName.replace(/\.(csv|txt)$/i, "")}_with_creatives.csv`; }
