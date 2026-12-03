@@ -11,7 +11,7 @@
     "build": "next build",
     "preview": "serve out",
     "lint": "eslint .",
-    "test": "node --experimental-strip-types --test tests/mapper.test.ts tests/catalog.test.ts tests/adset-settings.test.ts",
+    "test": "node --experimental-strip-types --test tests/mapper.test.ts tests/catalog.test.ts tests/adset-settings.test.ts tests/naming-examples.test.ts tests/naming-help-extras.test.ts",
     "check": "npm run lint && npm run test && npm run build"
   },
   "dependencies": {

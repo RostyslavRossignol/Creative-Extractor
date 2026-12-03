@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import CatalogPanel from "./catalog-panel";
 import PixelSettings, { type PixelChoice } from "./pixel-settings";
+import { NamingHelpCard, NamingHelpDialog } from "./naming-help";
 import { applyAdSetSettings, readAdSetSummary, type AdSetReport } from "./lib/adset-settings";
 import { countCatalogRows, detectCatalogColumns } from "./lib/catalog";
 import {
@@ -326,6 +327,8 @@ export default function Home() {
   const [manualOverrides, setManualOverrides] = useState<Record<number, string>>({});
   const [showSettings, setShowSettings] = useState(false);
   const [showInstructions, setShowInstructions] = useState(false);
+  const [showNaming, setShowNaming] = useState(false);
+  const closeNaming = useCallback(() => setShowNaming(false), []);
   const [token, setToken] = useState("");
   const [tokenStorageReady, setTokenStorageReady] = useState(false);
   const [cleanupReport, setCleanupReport] = useState<CleanupReport | null>(null);
@@ -487,6 +490,9 @@ export default function Home() {
   }), [mappings, filter, query]);
   const blockers = Boolean(!csv || !zipSourceFile || !columns.source || stats.errors || duplicateNames.length);
   const hasBothFiles = Boolean(csv && zipSourceFile);
+  // Ads left without a creative once both files are in: the naming card then asks «Не работает экстрактор?». The catalog
+  // mode has its own alert, and before the ZIP every row is unmatched by nature.
+  const namingErrors = launchMode === "creatives" && hasBothFiles ? stats.errors : 0;
   const usedCreatives = useMemo(() => {
     const seen = new Set<string>();
     return mappings.flatMap((mapping) => {
@@ -783,6 +789,8 @@ export default function Home() {
     </div>}
 
     <section className="release-notice" aria-label="Обновление Creative Extractor v1.11.0"><span className="release-badge">Новое · v1.11.0</span><Target size={22} /><div><strong>По желанию: пиксель кабинета из списка с поиском</strong><span>Креативы, очистка и нейминги работают как раньше. Пиксель и событие оптимизации можно выбрать прямо в файле — или пропустить.</span></div><button type="button" onClick={() => { setShowInstructions(true); }}>Что изменилось</button></section>
+    <NamingHelpCard errors={namingErrors} onOpen={() => setShowNaming(true)} />
+    {showNaming && <NamingHelpDialog onClose={closeNaming} />}
     <section className="session-ip-notice" aria-label="Важное условие рабочего окружения"><Server size={20} /><div><strong>Открывайте сайт в нужном профиле AdsPower и с его IP</strong><span>Используйте профиль AdsPower и закреплённый за ним IP/прокси того аккаунта (King), с которого выполняете залив.</span></div><button type="button" onClick={() => setShowInstructions(true)}>Подробнее</button></section>
 
     <section className="hero" id="top">
@@ -932,6 +940,7 @@ export default function Home() {
         <section className="results-panel">
           <div className="results-toolbar"><div><div className="section-kicker">Предварительная проверка</div><h2>Сопоставление объявлений и файлов</h2></div><div className="search-box"><Search size={16} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Найти объявление или файл" /></div></div>
           <div className="filter-row">{([["all", `Все ${mappings.filter((item) => item.status !== "skipped").length}`], ["ready", `Готово ${stats.ready}`], ["errors", `Ошибки ${stats.errors}`], ["manual", `Вручную ${stats.manual}`]] as [Filter, string][]).map(([value, label]) => <button key={value} className={filter === value ? "active" : ""} onClick={() => setFilter(value)}>{label}</button>)}</div>
+          {namingErrors > 0 && <NamingHelpCard inline errors={namingErrors} onOpen={() => setShowNaming(true)} />}
           <div className="table-wrap"><table><thead><tr><th>Строка</th><th>Название объявления</th><th>Ключ</th><th>Файл креатива</th><th>Статус</th></tr></thead><tbody>
             {filteredMappings.slice(0, 500).map((mapping) => {
               const isError = ["missing", "ambiguous", "no-language"].includes(mapping.status);

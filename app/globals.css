@@ -697,3 +697,105 @@ footer span:first-child { color: var(--ink); font-weight: 900; }
 .styled-select-search { position: sticky; top: -6px; z-index: 1; display: flex; align-items: center; gap: 7px; margin: -6px -6px 4px; padding: 9px 11px; border-bottom: 1px solid var(--line); color: #98a2b3; background: #fff; }
 .styled-select-search input { flex: 1 1 auto; min-width: 0; border: 0; outline: 0; color: var(--ink); background: transparent; font: inherit; }
 .styled-select-empty { padding: 9px; color: var(--muted); font-size: 11px; }
+
+/* Naming cheat-sheet (owner 03.12): a flashing card at the top, the question «Не работает экстрактор?» once matching errors
+   block the file, and the dialog of formats, examples, mistakes, a checker and every language. */
+.naming-card { max-width: 1144px; margin: 12px auto 0; position: relative; display: grid; grid-template-columns: auto auto 1fr auto; align-items: center; gap: 12px; padding: 14px 15px; overflow: hidden; border: 1px solid #c7d2fe; border-radius: 16px; color: #3730a3; background: linear-gradient(115deg, #eef2ff, #f5f3ff 48%, var(--canvas)); box-shadow: 0 10px 34px rgba(67,56,202,.10); animation: namingFlash 2.4s ease-in-out infinite; }
+.naming-card::after { content: ""; position: absolute; inset: 0; pointer-events: none; background: linear-gradient(105deg, transparent 34%, rgba(255,255,255,.8) 48%, transparent 62%); transform: translateX(-120%); animation: releaseShine 3.8s ease-in-out infinite; }
+.naming-card > div { display: grid; gap: 3px; min-width: 0; }
+.naming-card strong { color: #312e81; font-size: 12px; }
+.naming-card > div > span { font-size: 10px; line-height: 1.45; }
+.naming-card-badge { position: relative; z-index: 1; padding: 5px 8px; border-radius: 999px; color: #fff; background: linear-gradient(135deg, #6366f1, #4338ca); font-size: 9px; font-weight: 900; letter-spacing: .05em; text-transform: uppercase; white-space: nowrap; }
+.naming-card-icon { width: 34px; height: 34px; display: grid; place-items: center; border-radius: 11px; color: #4338ca; background: rgba(99,102,241,.13); animation: namingIcon 2.4s ease-in-out infinite; }
+.naming-card button { position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 6px; border: 1px solid #a5b4fc; border-radius: 9px; padding: 8px 11px; color: #312e81; background: rgba(255,255,255,.88); font-size: 10px; font-weight: 900; cursor: pointer; white-space: nowrap; }
+.naming-card button:hover { background: var(--surface); border-color: #6366f1; }
+.naming-card.is-alert { border-color: #fca5a5; color: #9f1239; background: linear-gradient(115deg, #fff1f2, #fff7ed 50%, var(--canvas)); animation: namingAlert 1.6s ease-in-out infinite; }
+.naming-card.is-alert strong { color: #9f1239; font-size: 13px; }
+.naming-card.is-alert .naming-card-badge { background: linear-gradient(135deg, #f43f5e, #be123c); }
+.naming-card.is-alert .naming-card-icon { color: #be123c; background: rgba(244,63,94,.13); }
+.naming-card.is-alert button { border-color: #fda4af; color: #9f1239; }
+.naming-card.is-alert button:hover { border-color: #f43f5e; }
+.naming-card--inline { max-width: none; margin: 14px 22px; }
+@keyframes namingFlash { 0%, 100% { border-color: #c7d2fe; box-shadow: 0 10px 34px rgba(67,56,202,.10); } 50% { border-color: #818cf8; box-shadow: 0 12px 38px rgba(99,102,241,.22), 0 0 0 4px rgba(99,102,241,.07); } }
+@keyframes namingAlert { 0%, 100% { border-color: #fca5a5; box-shadow: 0 10px 30px rgba(190,18,60,.10); } 50% { border-color: #f43f5e; box-shadow: 0 12px 36px rgba(244,63,94,.26), 0 0 0 5px rgba(244,63,94,.09); } }
+@keyframes namingIcon { 0%, 70%, 100% { transform: rotate(0) scale(1); } 80% { transform: rotate(-8deg) scale(1.08); } 90% { transform: rotate(6deg) scale(1.06); } }
+
+.naming-dialog { width: min(1040px, 100%); }
+.naming-dialog code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+.naming-formula { margin-top: 18px; display: grid; grid-template-columns: minmax(0, 1.6fr) auto minmax(0, 1fr); align-items: end; gap: 10px 14px; padding: 16px; border: 1px solid var(--line); border-radius: 16px; background: var(--canvas); }
+.naming-formula > div { display: grid; gap: 6px; min-width: 0; }
+.naming-formula small { color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.naming-formula code { display: block; padding: 10px 12px; overflow-wrap: anywhere; border: 1px solid var(--line); border-radius: 11px; background: var(--surface); font-size: 14px; }
+.naming-formula i { color: var(--muted); font-style: normal; }
+.naming-formula b { padding: 1px 3px; border-radius: 5px; }
+.naming-formula .is-language { color: #4338ca; background: rgba(99,102,241,.14); }
+.naming-formula .is-number { color: #047857; background: rgba(16,185,129,.15); }
+.naming-formula-link { padding-bottom: 9px; color: var(--primary); font-size: 22px; font-weight: 900; }
+.naming-formula p { grid-column: 1 / -1; margin: 2px 0 0; font-size: 12px; line-height: 1.55; }
+.naming-section-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; margin-top: 22px; }
+.naming-section-title { display: flex; align-items: center; gap: 8px; margin: 22px 0 10px; font-size: 15px; letter-spacing: -.01em; }
+.naming-section-row .naming-section-title { margin: 0; }
+.naming-section-title > svg { color: var(--primary); }
+.naming-note { margin: 6px 0 10px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.naming-note--tip { padding: 10px 12px; border: 1px dashed var(--line); border-radius: 11px; color: var(--ink); }
+.naming-formats { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; }
+.naming-format { display: grid; gap: 4px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); font-size: 12px; line-height: 1.5; }
+.naming-format b { font-size: 12px; }
+.naming-format span { color: var(--muted); }
+.naming-examples { display: grid; gap: 8px; }
+.naming-example { display: grid; grid-template-columns: minmax(150px, .8fr) minmax(0, 1.7fr) auto minmax(0, 1fr); align-items: center; gap: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); }
+.naming-example:hover { border-color: var(--primary); }
+.naming-example-rule { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.naming-example-rule small { color: var(--muted); font-size: 11px; line-height: 1.35; }
+.naming-language-code { padding: 3px 8px; border-radius: 999px; color: #4338ca; background: rgba(99,102,241,.13); font-size: 11px; font-weight: 900; }
+.naming-example-name { display: grid; gap: 3px; min-width: 0; }
+.naming-example-name > small { color: var(--muted); font-size: 9px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.naming-example-name > span { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.naming-example-name code { min-width: 0; padding: 6px 8px; overflow-wrap: anywhere; border-radius: 8px; background: var(--canvas); font-size: 12px; }
+.naming-example-arrow { color: var(--muted); }
+.naming-copy { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; gap: 6px; min-width: 30px; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); background: var(--surface); font-size: 11px; font-weight: 800; cursor: pointer; transition: color .15s ease, border-color .15s ease, background .15s ease; }
+.naming-copy:hover { color: var(--primary); border-color: var(--primary); }
+.naming-copy.is-done { color: var(--success); border-color: var(--success); background: var(--success-soft); }
+.naming-copy.has-label { padding: 0 11px; }
+.naming-mistakes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.naming-mistake { display: grid; align-content: start; gap: 6px; padding: 12px 13px; border: 1px solid var(--line); border-radius: 13px; background: var(--surface); font-size: 12px; line-height: 1.5; }
+.naming-mistake > b { color: var(--danger); }
+.naming-mistake > span { color: var(--muted); }
+.naming-mistake-pair { display: grid; gap: 6px; margin-top: 2px; }
+.naming-mistake-pair > span { display: flex; align-items: center; gap: 7px; min-width: 0; }
+.naming-mistake-pair > span > svg { flex: 0 0 auto; }
+.naming-mistake-pair code { min-width: 0; flex: 1 1 auto; padding: 5px 8px; overflow-wrap: anywhere; border-radius: 8px; font-size: 11px; }
+.naming-mistake-pair .is-wrong { color: var(--danger); }
+.naming-mistake-pair .is-wrong code { background: var(--danger-soft); text-decoration: line-through; text-decoration-color: rgba(225,29,72,.5); }
+.naming-mistake-pair .is-right { color: var(--success); }
+.naming-mistake-pair .is-right code { background: var(--success-soft); }
+.naming-checker { display: grid; gap: 10px; padding: 14px; border: 1px solid var(--line); border-radius: 14px; background: var(--canvas); }
+.naming-checker-fields { display: grid; grid-template-columns: minmax(0, 1.4fr) auto minmax(0, 1fr); align-items: end; gap: 10px; }
+.naming-checker-fields > svg { margin-bottom: 11px; color: var(--muted); }
+.naming-checker label { display: grid; gap: 5px; min-width: 0; }
+.naming-checker label > span { color: var(--muted); font-size: 10px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; }
+.naming-checker input { width: 100%; min-width: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--surface); font: 12px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; outline: 0; }
+.naming-checker input:focus { border-color: var(--primary); box-shadow: 0 0 0 3px var(--primary-soft); }
+.naming-verdict { display: flex; align-items: flex-start; gap: 9px; padding: 10px 12px; border-radius: 11px; font-size: 12px; line-height: 1.5; }
+.naming-verdict > svg { flex: 0 0 auto; margin-top: 1px; }
+.naming-verdict > span { display: grid; gap: 2px; }
+.naming-verdict small { color: var(--muted); font-size: 11px; }
+.naming-verdict.is-ok { color: var(--success); background: var(--success-soft); }
+.naming-verdict.is-bad { color: var(--danger); background: var(--danger-soft); }
+.naming-languages { display: grid; gap: 10px; }
+.naming-languages-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.naming-languages-head small { color: var(--muted); font-size: 11px; }
+.naming-language-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.naming-language { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 6px; padding: 5px 9px; border: 1px solid var(--line); border-radius: 999px; background: var(--surface); font-size: 11px; cursor: help; }
+.naming-language b { color: var(--primary); font-size: 10px; }
+.naming-language small { color: var(--muted); font-size: 10px; }
+.naming-empty { color: var(--muted); font-size: 12px; }
+@media (max-width: 1100px) { .naming-card { margin-left: 28px; margin-right: 28px; grid-template-columns: auto auto 1fr; } .naming-card button { grid-column: 3; justify-self: start; } .naming-card--inline { margin: 14px 22px; } }
+@media (max-width: 860px) {
+  .naming-example, .naming-mistakes { grid-template-columns: minmax(0, 1fr); }
+  .naming-example-arrow { transform: rotate(90deg); justify-self: center; }
+  .naming-formula, .naming-checker-fields { grid-template-columns: minmax(0, 1fr); }
+  .naming-formula-link, .naming-checker-fields > svg { justify-self: center; padding: 0; margin: 0; transform: rotate(90deg); }
+}
+@media (max-width: 640px) { .naming-card { margin: 12px 16px 0; grid-template-columns: auto 1fr; } .naming-card .naming-card-badge { grid-column: 1 / -1; justify-self: start; } .naming-card button { grid-column: 2; } .naming-card--inline { margin: 14px 22px; } }
+@media (prefers-reduced-motion: reduce) { .naming-card, .naming-card::after, .naming-card-icon { animation: none !important; } }
