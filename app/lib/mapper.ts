@@ -291,6 +291,13 @@ export const LANGUAGE_DEFINITIONS: LanguageDefinition[] = [
   { code: "UZ", label: "Узбекский",
     aliases: ["uzbek", "ozbek", "узбекск*", "узбецьк*", "uzb", "usbekisch", "=UZ"],
     countries: ["uzbekistan", "узбекистан"] },
+  { code: "KY", label: "Киргизский",
+    aliases: ["kyrgyz", "kirghiz", "kirgiz", "кыргызча", "кыргызск*", "киргизск*", "киргизьк*", "kirgisisch", "=KY"],
+    countries: ["kyrgyzstan", "kirgizstan", "кыргызстан", "киргизия", "киргизстан", "=KG"] },
+  // "TG" alone is how buyers write Telegram, so the bare code is not an alias.
+  { code: "TG", label: "Таджикский",
+    aliases: ["tajik", "tajiki", "tojiki", "тоҷикӣ", "таджикск*", "таджицьк*", "tgk", "tadschikisch"],
+    countries: ["tajikistan", "таджикистан", "=TJ"] },
   { code: "FA", label: "Персидский",
     aliases: ["persian", "farsi", "فارسی", "персидск*", "перськ*", "фарси", "fas", "persisch", "persan", "=FA"],
     countries: ["iran", "иран", "=IR"] },
@@ -1071,3 +1078,47 @@ export function createReportCsv(mappings: RowMapping[]): string {
   return Papa.unparse([["CSV row", "Ad Name", "Language", "Variant", "Creative file", "Status", "Comment"], ...mappings.map((mapping) => [mapping.sheetRow, mapping.sourceName, mapping.analysis.languageCode ?? "", mapping.analysis.variant ?? "", mapping.file?.name ?? "", mapping.status, mapping.reason])], { newline: "\r\n" });
 }
 export function outputFileName(inputName: string): string { return `${inputName.replace(/\.(csv|txt)$/i, "")}_with_creatives.csv`; }
+export function cleanOutputFileName(inputName: string): string { return `${inputName.replace(/\.(csv|txt)$/i, "")}_clean.csv`; }
+
+// One landing link for every ad of the file. Written here it is in the import
+// at once; set later on a huge campaign in Ads Manager it can take minutes.
+export function normalizeLandingLink(value: string): string {
+  const input = value.trim();
+  if (!input) return "";
+  return /^[a-z][a-z0-9+.-]*:\/\//i.test(input) ? input : `https://${input}`;
+}
+
+export function isLandingLink(value: string): boolean {
+  if (!value.trim() || /\s/.test(value.trim())) return false;
+  try {
+    const url = new URL(normalizeLandingLink(value));
+    return (url.protocol === "https:" || url.protocol === "http:") && url.hostname.includes(".");
+  } catch { return false; }
+}
+
+// Ad rows only: a row without an ad name is a campaign or ad set row and has no link.
+export function applyLandingLink(csv: ParsedCsv, rows: string[][], link: string, sourceColumn = "Ad Name"): { headers: string[]; rows: string[][]; filled: number } {
+  if (!isLandingLink(link)) return { headers: csv.headers, rows, filled: 0 };
+  const value = normalizeLandingLink(link);
+  let headers = csv.headers;
+  let index = headers.indexOf("Link");
+  if (index < 0) { headers = [...headers, "Link"]; index = headers.length - 1; }
+  const adIndex = csv.headers.indexOf(sourceColumn || "Ad Name");
+  let filled = 0;
+  const output = rows.map((row) => {
+    const next = [...row];
+    while (next.length < headers.length) next.push("");
+    if (adIndex >= 0 && !String(row[adIndex] ?? "").trim()) return next;
+    next[index] = value;
+    filled += 1;
+    return next;
+  });
+  return { headers, rows: output, filled };
+}
+
+// The links the uploaded file had before the cleanup, offered back in one click.
+export function linksInFile(csv: ParsedCsv | null, limit = 4): string[] {
+  const index = csv ? csv.headers.indexOf("Link") : -1;
+  if (!csv || index < 0) return [];
+  return [...new Set(csv.rows.map((row) => String(row[index] ?? "").trim()).filter(Boolean))].slice(0, limit);
+}

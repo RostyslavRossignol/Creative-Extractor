@@ -7,11 +7,14 @@ import {
   AlertCircle, ArrowRight, Check, CheckCircle2, ChevronDown, CircleHelp,
   BookOpen, Clipboard, Code2, Database, Download, FileArchive, FileSpreadsheet,
   Image as ImageIcon, KeyRound, Link2, Loader2, LockKeyhole, RotateCcw,
-  Search, Server, Settings2, ShieldCheck, Sparkles, Trash2, UploadCloud, Video, X,
+  Search, Server, Settings2, ShieldCheck, ShoppingBag, Sparkles, Trash2, UploadCloud, Video, X,
 } from "lucide-react";
+import CatalogPanel from "./catalog-panel";
+import { countCatalogRows, detectCatalogColumns } from "./lib/catalog";
 import {
   buildMappings, cleanMetaExport, createCreativeFile, createOutputRows, createReportCsv,
-  detectColumns, NAMING_COLUMNS, outputFileName, parseCsvFile, replaceInNamingColumns, serializeCsv,
+  applyLandingLink, cleanOutputFileName, detectColumns, isLandingLink, linksInFile, NAMING_COLUMNS, outputFileName,
+  parseCsvFile, replaceInNamingColumns, serializeCsv,
   type CleanupReport, type ColumnSelection, type CreativeFile, type EncodingMode,
   type MappingOptions, type MappingStatus, type NamingReplacementReport,
   type NamingScope, type ParsedCsv,
@@ -35,6 +38,7 @@ const statusLabels: Record<MappingStatus, string> = {
 };
 type Filter = "all" | "ready" | "errors" | "manual";
 type MetaMode = "find" | "upload";
+type LaunchMode = "creatives" | "catalog";
 type MetaUploadItem = {
   fileId: string;
   fileName: string;
@@ -294,6 +298,10 @@ function CreativePicker({ rowNumber, creatives, file, previewUrls, selectedId, o
 
 export default function Home() {
   const [csv, setCsv] = useState<ParsedCsv | null>(null);
+  // The file as uploaded, before the cleanup: catalog mode takes the Link back from it.
+  const [sourceCsv, setSourceCsv] = useState<ParsedCsv | null>(null);
+  const [launchMode, setLaunchMode] = useState<LaunchMode>("creatives");
+  const [landingLink, setLandingLink] = useState("");
   const [csvSourceFile, setCsvSourceFile] = useState<File | null>(null);
   const [zipSourceFile, setZipSourceFile] = useState<File | null>(null);
   const [creatives, setCreatives] = useState<CreativeFile[]>([]);
@@ -388,7 +396,9 @@ export default function Home() {
       const cleaned = cleanMetaExport(parsed);
       const detected = detectColumns(cleaned.csv.headers);
       const inferredIds = inferAdAccountIds(cleaned.csv, detected.source);
-      setCsv(cleaned.csv); setCsvSourceFile(file); setColumns(detected); setManualOverrides({});
+      setCsv(cleaned.csv); setSourceCsv(parsed); setCsvSourceFile(file); setColumns(detected); setManualOverrides({});
+      // An export with product sets is a catalog campaign: open the catalog mode.
+      if (countCatalogRows(cleaned.csv, detectCatalogColumns(cleaned.csv.headers)) > 0) setLaunchMode("catalog");
       setCleanupReport(cleaned.report); setSourceFormat(`${parsed.encoding.toUpperCase()} · ${parsed.delimiter === "\t" ? "TAB" : "CSV"}`);
       setRenameFind(""); setRenameReplace(""); setRenameReport(null); setRenameUndoCsv(null);
       setMetaImages([]); setMetaMatches([]); setUploadResults([]); setMetaCheckedAt(null); setApiLogs([]); setShowApiLogs(false);
@@ -501,6 +511,13 @@ export default function Home() {
     security_note: "Access token and appsecret_proof are removed from this log.",
     entries: apiLogs,
   }, null, 2), [accountId, graphVersion, apiLogs]);
+  const adRowCount = useMemo(() => {
+    if (!csv) return 0;
+    const index = csv.headers.indexOf(columns.source || "Ad Name");
+    return index < 0 ? csv.rows.length : csv.rows.filter((row) => String(row[index] ?? "").trim()).length;
+  }, [csv, columns.source]);
+  const previousLinks = useMemo(() => linksInFile(sourceCsv), [sourceCsv]);
+  const linkReady = isLandingLink(landingLink);
   const namingPreview = useMemo(() => {
     if (!csv) return [];
     return (Object.entries(NAMING_COLUMNS) as [NamingScope, string][]).map(([scope, header]) => {
@@ -596,9 +613,15 @@ export default function Home() {
     setBusy(null);
   };
 
+  // The landing link belongs to the creatives mode; a catalog ad's Link is its template.
+  const linkForOutput = launchMode === "creatives" ? landingLink : "";
+  const serializeWithLink = (source: ParsedCsv, rows: string[][]) => {
+    const linked = applyLandingLink(source, rows, linkForOutput, columns.source);
+    return serializeCsv({ ...source, headers: linked.headers }, linked.rows);
+  };
   const handleDownloadCsv = () => {
     if (!csv || finalBlockers) return;
-    downloadText(serializeCsv(csv, createOutputRows(csv, mappings, columns, options, hashByFileId)), outputFileName(csv.fileName));
+    downloadText(serializeWithLink(csv, createOutputRows(csv, mappings, columns, options, hashByFileId)), outputFileName(csv.fileName));
   };
   const handleCopyLog = async () => {
     try {
@@ -630,13 +653,20 @@ export default function Home() {
     if (!renameUndoCsv) return;
     setCsv(renameUndoCsv); updateAccountFromCsv(renameUndoCsv); setRenameUndoCsv(null); setRenameReport(null); resetMetaResults();
   };
+  const handleAccountInput = (raw: string) => {
+    const extracted = extractAdAccountId(raw);
+    setAccountId(extracted); setAccountIdSource("manual"); resetMetaResults();
+    if (raw.trim() && !extracted) setError("Не удалось найти ID кабинета. Вставьте числовой ID или ссылку Ads Manager с параметром act=.");
+    else setError(null);
+  };
+  const accountHint = accountIdSource === "auto" ? "Определён по неймингу — обязательно сверьте с параметром act= в Ads Manager" : "Можно вставить ID или полную ссылку Ads Manager; используется только параметр act=";
   const clearToken = () => {
     try { window.sessionStorage.removeItem(TOKEN_STORAGE_KEY); } catch {}
     setToken(""); resetMetaResults();
   };
   const reset = () => {
     clearPreviewUrls();
-    setCsv(null); setCsvSourceFile(null); setZipSourceFile(null); setCreatives([]); setCreativeUploadFiles({}); setIgnoredFiles([]);
+    setCsv(null); setSourceCsv(null); setLandingLink(""); setCsvSourceFile(null); setZipSourceFile(null); setCreatives([]); setCreativeUploadFiles({}); setIgnoredFiles([]);
     setColumns({ source: "", imageFile: "", videoFile: "", imageHash: "" }); setOptions(defaultOptions);
     setManualOverrides({}); setError(null); setFilter("all"); setQuery(""); setAccountId("");
     setCleanupReport(null); setSourceFormat(""); setRenameFind(""); setRenameReplace(""); setRenameScopes(defaultNamingScopes); setRenameReport(null); setRenameUndoCsv(null);
@@ -655,9 +685,9 @@ export default function Home() {
 
     {showInstructions && <div className="instructions-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowInstructions(false); }}>
       <section className="instructions-dialog" role="dialog" aria-modal="true" aria-labelledby="instructions-title">
-        <div className="instructions-head"><div className="instructions-heading-icon"><BookOpen size={22} /></div><div><span>Версия 1.8.0</span><h2 id="instructions-title">Подготовка CSV и загрузка креативов</h2></div><button type="button" onClick={() => setShowInstructions(false)} aria-label="Закрыть инструкцию"><X size={19} /></button></div>
+        <div className="instructions-head"><div className="instructions-heading-icon"><BookOpen size={22} /></div><div><span>Версия 1.10.0</span><h2 id="instructions-title">Подготовка CSV и загрузка креативов</h2></div><button type="button" onClick={() => setShowInstructions(false)} aria-label="Закрыть инструкцию"><X size={19} /></button></div>
         <div className="instructions-ip"><Server size={20} /><div><strong>Сначала откройте нужный профиль в приложении AdsPower</strong><p>Открывайте Creative Extractor внутри того же браузерного профиля AdsPower и с того же закреплённого IP/прокси, с которых вы входите в Ads Manager и выполняете залив в нужный рекламный аккаунт (King). Профиль AdsPower и его IP должны соответствовать именно тому аккаунту, с которого вы заливаетесь.</p></div></div>
-        <div className="instructions-update"><UploadCloud size={19} /><div><b>Новое: автоматическая загрузка изображений</b><span>JPG и PNG из ZIP теперь можно загрузить прямо в выбранный рекламный кабинет. Старый режим поиска уже загруженных изображений также полностью сохранён.</span></div></div>
+        <div className="instructions-update"><ShoppingBag size={19} /><div><b>Новое: режим «Каталог»</b><span>Загрузите экспорт кампании каталога — сервис подберёт каждому объявлению набор товаров того же языка из выбранного каталога и запишет Product Set ID и Product Catalog ID. Нужен токен с <code>catalog_management</code>, а каталог должен быть назначен системному пользователю.</span></div></div>
 
         <section className="instruction-section">
           <div className="instruction-section-title"><span>01</span><div><b>Подготовьте файлы</b><small>Общие шаги для обоих режимов</small></div></div>
@@ -665,7 +695,8 @@ export default function Home() {
             <li><b>1</b><span>Выгрузите из Meta Ads Manager исходный CSV кампании, которую нужно размножить или обновить.</span></li>
             <li><b>2</b><span>Соберите JPG/PNG в один ZIP. Язык и номер варианта должны присутствовать и в Ad Name, и в имени файла, но записывать их можно по-разному: <code>SK</code>, <code>Slovak</code> и <code>словацкий</code> считаются одним языком, регистр не важен. Любое другое общее слово (например, <code>boy</code> или <code>бой</code>) тоже связывает объявление с креативом; несколько объявлений с одним словом получают разные креативы.</span></li>
             <li><b>3</b><span>Загрузите в Creative Extractor сначала CSV, затем ZIP. Проверьте автоматическое сопоставление и исправьте красные строки вручную.</span></li>
-            <li><b>4</b><span>Проверьте ID рекламного кабинета. Можно вставить полную ссылку Ads Manager — сервис возьмёт только параметр <code>act=</code>. Не используйте <code>business_id</code> или <code>global_scope_id</code>.</span></li>
+            <li><b>4</b><span>Необязательно, но лучше: вставьте ссылку в поле <strong>«Ссылка для объявлений (Link)»</strong> — она попадёт во все объявления файла, и не придётся ждать, пока Ads Manager применит её к большой кампании.</span></li>
+            <li><b>5</b><span>Проверьте ID рекламного кабинета. Можно вставить полную ссылку Ads Manager — сервис возьмёт только параметр <code>act=</code>. Не используйте <code>business_id</code> или <code>global_scope_id</code>.</span></li>
           </ol>
         </section>
 
@@ -708,8 +739,18 @@ export default function Home() {
           </section>
         </div>
 
+        <section className="instruction-section instruction-section--token">
+          <div className="instruction-section-title"><span>05</span><div><b>Режим «Каталог»</b><small>Advantage+ каталог: наборы товаров вместо креативов</small></div></div>
+          <ol className="instruction-checklist">
+            <li><b>1</b><span>В Business Settings → Системные пользователи назначьте системному пользователю каталог («Назначить ресурсы» → Каталоги) и выпустите токен с <code>catalog_management</code>, <code>ads_management</code>, <code>ads_read</code>, <code>business_management</code>. <strong>Без catalog_management ничего не заработает</strong> — сервис проверит это при вставке токена.</span></li>
+            <li><b>2</b><span>Выгрузите кампанию каталога из Ads Manager со всеми колонками и загрузите CSV — режим «Каталог» включится сам, если в файле есть Product Set ID.</span></li>
+            <li><b>3</b><span>Нажмите «Найти каталоги», выберите каталог. Сервис подберёт каждой группе объявлений набор того же языка: по названию набора, по коду страны (KZ → казахский) или по товарам внутри.</span></li>
+            <li><b>4</b><span>Красные строки выберите вручную (списком или вставкой ID набора). Скачайте CSV каталога и импортируйте его в Ads Manager; кабинет должен иметь доступ к каталогу, а пиксель — быть подключён к каталогу.</span></li>
+          </ol>
+        </section>
+
         <section className="instruction-section">
-          <div className="instruction-section-title"><span>05</span><div><b>Импортируйте результат в Meta</b><small>Финальная проверка перед публикацией</small></div></div>
+          <div className="instruction-section-title"><span>06</span><div><b>Импортируйте результат в Meta</b><small>Финальная проверка перед публикацией</small></div></div>
           <ol className="instruction-checklist">
             <li><b>1</b><span>В Ads Manager выберите импорт объявлений и загрузите готовый CSV из Creative Extractor.</span></li>
             <li><b>2</b><span>Откройте Preview и проверьте названия, изображения, кабинеты и отсутствие ошибок <code>Image Not Found</code>.</span></li>
@@ -722,7 +763,7 @@ export default function Home() {
       </section>
     </div>}
 
-    <section className="release-notice" aria-label="Обновление Creative Extractor v1.8.0"><span className="release-badge">Новое · v1.8.0</span><UploadCloud size={22} /><div><strong>Добавлена ускоренная автозагрузка креативов и новая видеоинструкция</strong><span>Открывайте сервис в том же профиле AdsPower и с закреплённого IP/прокси аккаунта, с которого выполняете залив.</span></div><button type="button" onClick={() => setShowInstructions(true)}>Что изменилось</button></section>
+    <section className="release-notice" aria-label="Обновление Creative Extractor v1.10.0"><span className="release-badge">Новое · v1.10.0</span><ShoppingBag size={22} /><div><strong>Запуск каталогом: наборы товаров подставляются в каждое объявление по языку</strong><span>Режим «Каталог» работает только с токеном системного пользователя, выпущенным с catalog_management.</span></div><button type="button" onClick={() => { setLaunchMode("catalog"); setShowInstructions(true); }}>Что изменилось</button></section>
     <section className="session-ip-notice" aria-label="Важное условие рабочего окружения"><Server size={20} /><div><strong>Открывайте сайт в нужном профиле AdsPower и с его IP</strong><span>Используйте профиль AdsPower и закреплённый за ним IP/прокси того аккаунта (King), с которого выполняете залив.</span></div><button type="button" onClick={() => setShowInstructions(true)}>Подробнее</button></section>
 
     <section className="hero" id="top">
@@ -761,11 +802,15 @@ export default function Home() {
     </section>
 
     <section className="workspace-shell">
-      <div className="meta-import-rule"><AlertCircle size={21} /><div><strong>Выберите простой или автоматический способ получения Image Hash</strong><p>В резервном режиме заранее загрузите изображения в Meta и найдите их по именам. В новом режиме сервис сам загрузит JPG/PNG из ZIP через официальный API. Неоднозначные совпадения и ошибки будут остановлены для ручной проверки.</p></div></div>
-      <div className="step-strip"><span className={csv ? "done" : "active"}><b>{csv ? <Check size={14} /> : "1"}</b> Исходный CSV</span><ArrowRight size={15} /><span className={csv ? "done" : ""}><b>{csv ? <Check size={14} /> : "2"}</b> Подготовка</span><ArrowRight size={15} /><span className={zipSourceFile ? "done" : csv ? "active" : ""}><b>{zipSourceFile ? <Check size={14} /> : "3"}</b> ZIP</span><ArrowRight size={15} /><span className={metaReady ? "done" : hasBothFiles ? "active" : ""}><b>{metaReady ? <Check size={14} /> : "4"}</b> Хэши</span><ArrowRight size={15} /><span className={metaReady ? "active" : ""}><b>5</b> Скачать</span></div>
-      <div className="upload-grid">
-        <UploadCard type="csv" title="Исходный экспорт Meta" subtitle="Можно загрузить оригинальный UTF-16/TAB или уже очищенный CSV" accept=".csv,.txt,text/csv,text/plain" fileName={csvSourceFile?.name} meta={csv ? `${csv.rows.length} строк · ${csv.headers.length} колонок · готовый UTF-8 CSV` : ""} busy={busy === "csv"} onFile={loadCsv} onClear={() => { setCsv(null); setCsvSourceFile(null); setColumns({ source: "", imageFile: "", videoFile: "", imageHash: "" }); setManualOverrides({}); setCleanupReport(null); setSourceFormat(""); setRenameReport(null); setRenameUndoCsv(null); setAccountId(""); setAccountIdSource(""); resetMetaResults(); }} />
-        <UploadCard type="zip" title="ZIP с креативами" subtitle="JPG/PNG можно найти в Meta или загрузить прямо из приложения" accept=".zip,application/zip" fileName={zipSourceFile?.name} meta={zipSourceFile ? `${creatives.length} креативов · ${formatBytes(zipSourceFile.size)}` : ""} busy={busy === "zip"} onFile={loadZip} onClear={() => { clearPreviewUrls(); setZipSourceFile(null); setCreatives([]); setCreativeUploadFiles({}); setIgnoredFiles([]); setManualOverrides({}); resetMetaResults(); }} />
+      <div className="launch-mode" role="tablist" aria-label="Режим запуска">
+        <button type="button" role="tab" aria-selected={launchMode === "creatives"} className={launchMode === "creatives" ? "active" : ""} onClick={() => setLaunchMode("creatives")}><ImageIcon size={18} /><span><b>Креативы</b><small>CSV + ZIP: изображения и Image Hash</small></span></button>
+        <button type="button" role="tab" aria-selected={launchMode === "catalog"} className={launchMode === "catalog" ? "active is-catalog" : "is-catalog"} onClick={() => setLaunchMode("catalog")}><ShoppingBag size={18} /><span><b>Каталог</b><small>CSV: каталог и наборы товаров по объявлениям</small></span><i className="launch-mode-badge">новое</i></button>
+      </div>
+      {launchMode === "creatives" && <><div className="meta-import-rule"><AlertCircle size={21} /><div><strong>Выберите простой или автоматический способ получения Image Hash</strong><p>В резервном режиме заранее загрузите изображения в Meta и найдите их по именам. В новом режиме сервис сам загрузит JPG/PNG из ZIP через официальный API. Неоднозначные совпадения и ошибки будут остановлены для ручной проверки.</p></div></div>
+      <div className="step-strip"><span className={csv ? "done" : "active"}><b>{csv ? <Check size={14} /> : "1"}</b> Исходный CSV</span><ArrowRight size={15} /><span className={csv ? "done" : ""}><b>{csv ? <Check size={14} /> : "2"}</b> Подготовка</span><ArrowRight size={15} /><span className={zipSourceFile ? "done" : csv ? "active" : ""}><b>{zipSourceFile ? <Check size={14} /> : "3"}</b> ZIP</span><ArrowRight size={15} /><span className={metaReady ? "done" : hasBothFiles ? "active" : ""}><b>{metaReady ? <Check size={14} /> : "4"}</b> Хэши</span><ArrowRight size={15} /><span className={metaReady ? "active" : ""}><b>5</b> Скачать</span></div></>}
+      <div className={`upload-grid ${launchMode === "catalog" ? "upload-grid--single" : ""}`}>
+        <UploadCard type="csv" title="Исходный экспорт Meta" subtitle="Можно загрузить оригинальный UTF-16/TAB или уже очищенный CSV" accept=".csv,.txt,text/csv,text/plain" fileName={csvSourceFile?.name} meta={csv ? `${csv.rows.length} строк · ${csv.headers.length} колонок · готовый UTF-8 CSV` : ""} busy={busy === "csv"} onFile={loadCsv} onClear={() => { setCsv(null); setSourceCsv(null); setCsvSourceFile(null); setColumns({ source: "", imageFile: "", videoFile: "", imageHash: "" }); setManualOverrides({}); setCleanupReport(null); setSourceFormat(""); setRenameReport(null); setRenameUndoCsv(null); setAccountId(""); setAccountIdSource(""); resetMetaResults(); }} />
+        {launchMode === "creatives" && <UploadCard type="zip" title="ZIP с креативами" subtitle="JPG/PNG можно найти в Meta или загрузить прямо из приложения" accept=".zip,application/zip" fileName={zipSourceFile?.name} meta={zipSourceFile ? `${creatives.length} креативов · ${formatBytes(zipSourceFile.size)}` : ""} busy={busy === "zip"} onFile={loadZip} onClear={() => { clearPreviewUrls(); setZipSourceFile(null); setCreatives([]); setCreativeUploadFiles({}); setIgnoredFiles([]); setManualOverrides({}); resetMetaResults(); }} />}
       </div>
       {error && <div className="notice notice--error"><AlertCircle size={18} /><span>{error}</span><button onClick={() => setError(null)} aria-label="Закрыть"><X size={16} /></button></div>}
 
@@ -793,6 +838,13 @@ export default function Home() {
           {renameReport && <div className={`rename-result ${renameReport.totalReplacements ? "is-success" : "is-empty"}`}>{renameReport.totalReplacements ? <CheckCircle2 size={16} /> : <CircleHelp size={16} />}<span>{renameReport.totalReplacements ? `Выполнено замен: ${renameReport.totalReplacements} · изменено строк: ${renameReport.changedRows}` : "Совпадений в выбранных неймингах не найдено"}</span></div>}
           <div className="naming-preview">{namingPreview.map((item) => <article key={item.scope}><div className="naming-preview-head"><b>{item.header}</b><span>{item.count} уникальных значений</span></div><div className="naming-values">{item.values.length ? item.values.map((value) => <code key={value}>{value}</code>) : <code>Колонка пуста или отсутствует</code>}</div></article>)}</div>
         </div>
+        {launchMode === "creatives" && <div className={`link-fill ${linkReady ? "is-ready" : landingLink ? "is-wrong" : ""}`}>
+          <div className="link-fill-head"><Link2 size={19} /><div><b>Ссылка для объявлений (Link) <span className="link-fill-badge">рекомендуем</span></b><span>Необязательно, но лучше указать здесь: ссылка сразу попадёт во все объявления файла. Если добавлять её потом в большую кампанию в Ads Manager, Facebook может грузить это до 5 минут — с готовой ссылкой импорт и работа идут быстрее.</span></div></div>
+          <div className="link-fill-row"><input value={landingLink} inputMode="url" autoComplete="off" spellCheck={false} placeholder="https://site.com/?pixel=…" aria-label="Ссылка для всех объявлений" onChange={(event) => setLandingLink(event.target.value)} />{landingLink && <button type="button" onClick={() => setLandingLink("")} aria-label="Убрать ссылку" title="Убрать ссылку"><X size={15} /></button>}</div>
+          <small>{!landingLink ? "Поле пустое — колонка Link останется очищенной, ссылку можно будет добавить в Ads Manager." : !linkReady ? "Это не похоже на ссылку: нужен адрес вида https://site.com/… без пробелов. Пока поле не исправлено, ссылка в файл не попадёт." : `Ссылка будет записана во все объявления файла (${adRowCount}) — и в готовый CSV, и в очищенный.`}</small>
+          {previousLinks.length > 0 && !landingLink && <div className="link-fill-previous"><span>В исходном файле была:</span>{previousLinks.map((link) => <button key={link} type="button" title="Подставить эту ссылку" onClick={() => setLandingLink(link)}>{link}</button>)}</div>}
+        </div>}
+        <div className="clean-download"><FileSpreadsheet size={20} /><div><b>Нужен только очищенный файл?</b><span>Скачайте CSV как есть сейчас: технические поля очищены{renameUndoCsv ? ", замены неймингов применены" : ""}{linkForOutput && linkReady ? ", ссылка записана" : ""}. Креативы и каталог для этого не нужны.</span></div><button className="primary-button" type="button" onClick={() => downloadText(serializeWithLink(csv, csv.rows), cleanOutputFileName(csv.fileName))}><Download size={16} /> Скачать очищенный CSV</button></div>
       </section>}
 
       {csv && <div className="settings-block">
@@ -815,7 +867,13 @@ export default function Home() {
         </div>}
       </div>}
 
-      {csv && hasBothFiles && <>
+      {csv && launchMode === "catalog" && <CatalogPanel csv={csv} sourceCsv={sourceCsv} sourceColumn={columns.source}
+        token={token} onTokenChange={setToken} onClearToken={clearToken}
+        accountId={accountId} accountHint={accountHint} onAccountInput={handleAccountInput}
+        graphVersion={graphVersion} onGraphVersionChange={setGraphVersion} />}
+      {!csv && launchMode === "catalog" && <div className="catalog-empty"><ShoppingBag size={20} /><span><b>Загрузите экспорт кампании каталога из Ads Manager.</b> Нужны колонки Product Set ID и Product Catalog ID (Export → все колонки). ZIP с креативами в этом режиме не нужен — товары и картинки берутся из каталога.</span></div>}
+
+      {csv && hasBothFiles && launchMode === "creatives" && <>
         <div className="stats-grid"><article><span>Строк объявлений</span><strong>{stats.total}</strong></article><article className="stat--success"><span>Сопоставлено</span><strong>{stats.ready}</strong></article><article className={stats.errors ? "stat--danger" : "stat--success"}><span>Требуют внимания</span><strong>{stats.errors}</strong></article><article className={stats.unused ? "stat--warn" : ""}><span>Лишних файлов</span><strong>{stats.unused}</strong></article></div>
         {(duplicateNames.length > 0 || unusedCreatives.length > 0 || ignoredFiles.length > 0 || csv.warnings.length > 0) && <div className="diagnostics"><div className="diagnostics-title"><CircleHelp size={17} /> Диагностика входных файлов</div>{duplicateNames.length > 0 && <p><b>Дубликаты имён:</b> {duplicateNames.slice(0, 5).join(", ")}{duplicateNames.length > 5 ? ` и ещё ${duplicateNames.length - 5}` : ""}. Переименуйте файлы, чтобы имена были уникальными.</p>}{stats.unrecognizedFiles > 0 && <DiagnosticFiles title="Не распознан язык" note="В имени файла нет известного языка и общих слов с объявлениями, поэтому файл не назначен. Наведите на миниатюру, чтобы увеличить." items={unusedCreatives.filter((item) => item.unrecognized)} previewUrls={previewUrls} />}{stats.unused > stats.unrecognizedFiles && <DiagnosticFiles title="Лишние файлы" note="Язык распознан, но объявлений для этих креативов не хватило. В CSV они не попадут." items={unusedCreatives.filter((item) => !item.unrecognized)} previewUrls={previewUrls} />}{ignoredFiles.length > 0 && <p><b>Игнорируются:</b> {ignoredFiles.length} неподдерживаемых файлов внутри ZIP.</p>}{csv.warnings.length > 0 && <p><b>CSV:</b> {csv.warnings[0]}</p>}</div>}
 
@@ -828,7 +886,7 @@ export default function Home() {
           </div>
           {metaMode === "upload" && <div className="automation-risk-note"><ShieldCheck size={16} /><span>Одновременно отправляются не более трёх файлов. Image Hash приходит в ответе Meta без дополнительного запроса. Старый режим поиска уже загруженных изображений сохранён как резервный.</span></div>}
           <div className="api-form">
-            <label className="api-field"><span><Database size={15} /> ID рекламного кабинета <HelpTip label="ID рекламного кабинета">Введите ID кабинета или вставьте целиком ссылку из Ads Manager — сервис возьмёт значение параметра act=. Значения business_id и global_scope_id не являются ID рекламного кабинета. Автоматически найденный по неймингу ID обязательно проверьте.</HelpTip></span><input value={accountId} autoComplete="off" placeholder="ID или ссылка из Ads Manager" onChange={(event) => { const extracted = extractAdAccountId(event.target.value); setAccountId(extracted); setAccountIdSource("manual"); resetMetaResults(); if (event.target.value.trim() && !extracted) setError("Не удалось найти ID кабинета. Вставьте числовой ID или ссылку Ads Manager с параметром act=."); else setError(null); }} /><small>{accountIdSource === "auto" ? "Определён по неймингу — обязательно сверьте с параметром act= в Ads Manager" : "Можно вставить ID или полную ссылку Ads Manager; используется только параметр act="}</small></label>
+            <label className="api-field"><span><Database size={15} /> ID рекламного кабинета <HelpTip label="ID рекламного кабинета">Введите ID кабинета или вставьте целиком ссылку из Ads Manager — сервис возьмёт значение параметра act=. Значения business_id и global_scope_id не являются ID рекламного кабинета. Автоматически найденный по неймингу ID обязательно проверьте.</HelpTip></span><input value={accountId} autoComplete="off" placeholder="ID или ссылка из Ads Manager" onChange={(event) => handleAccountInput(event.target.value)} /><small>{accountHint}</small></label>
             <label className="api-field api-field--token"><span className="api-field-heading"><span><KeyRound size={15} /> Access token <HelpTip label="Meta Access Token">Для поиска достаточно ads_read или ads_management. Для загрузки изображений нужен ads_management и право управления выбранным кабинетом. Токен не попадает в CSV и хранится только в sessionStorage текущей вкладки.</HelpTip></span>{token && <button type="button" className="clear-token-button" onClick={clearToken} title="Удалить токен из текущей вкладки"><Trash2 size={13} /> Удалить</button>}</span><textarea value={token} autoComplete="off" spellCheck={false} placeholder={metaMode === "upload" ? "Вставьте токен с ads_management" : "Вставьте токен с ads_read или ads_management"} onChange={(event) => { setToken(event.target.value.trim()); resetMetaResults(); }} /><small>{metaMode === "upload" ? "Для загрузки нужен ads_management и доступ к кабинету" : "Передаётся напрямую на graph.facebook.com"}</small></label>
             <label className="api-field"><span><Link2 size={15} /> Версия API <HelpTip label="Версия Meta Graph API">Используйте актуальную версию по умолчанию. Старшую сохранённую версию выбирайте только если ваше Meta-приложение ещё не поддерживает текущую.</HelpTip></span><select value={graphVersion} onChange={(event) => { setGraphVersion(event.target.value as GraphVersion); resetMetaResults(); }}><option value="v26.0">v26.0</option><option value="v25.0">v25.0</option></select><small>По умолчанию используется текущая v26.0</small></label>
             {metaMode === "find" ? <button className="start-button" type="button" disabled={blockers || !accountId || !token || Boolean(busy)} onClick={handleMetaSync}>{busy === "meta" ? <Loader2 className="spin" size={18} /> : <Search size={18} />}<span>{busy === "meta" ? "Ищем креативы…" : "Найти креативы"}</span></button>
@@ -867,13 +925,13 @@ export default function Home() {
           </tbody></table>{filteredMappings.length > 500 && <div className="table-limit">Показаны первые 500 из {filteredMappings.length} строк. Используйте поиск и фильтры.</div>}{!filteredMappings.length && <div className="empty-table">Нет строк, соответствующих фильтру.</div>}</div>
         </section>
 
-        <div className={`download-panel ${finalBlockers ? "is-blocked" : ""}`}><div className="download-copy"><div className="download-icon">{finalBlockers ? <AlertCircle size={22} /> : <Check size={22} />}</div><div><strong>{finalBlockers ? "Готовый CSV пока заблокирован" : "CSV с подтверждёнными хешами готов"}</strong><span>{blockers ? "Сначала устраните ошибки сопоставления объявлений и файлов." : videoCount ? "Видео пока не поддерживаются этим API-режимом." : !metaReady ? (metaMode === "upload" ? "Вставьте токен с ads_management и загрузите все изображения в выбранный кабинет." : "Вставьте токен и добейтесь точного совпадения каждого изображения.") : `В ${imageCount} строках будут заполнены Image File Name и Image Hash.`}</span></div></div><div className="download-actions"><button className="secondary-button" type="button" onClick={() => csv && downloadText("\ufeff" + createReportCsv(mappings), "creative_mapping_report.csv")}><Download size={16} /> Отчёт</button><button className="primary-button" type="button" onClick={handleDownloadCsv} disabled={finalBlockers}><FileSpreadsheet size={16} /> Скачать готовый CSV</button></div></div>
+        <div className={`download-panel ${finalBlockers ? "is-blocked" : ""}`}><div className="download-copy"><div className="download-icon">{finalBlockers ? <AlertCircle size={22} /> : <Check size={22} />}</div><div><strong>{finalBlockers ? "Готовый CSV пока заблокирован" : "CSV с подтверждёнными хешами готов"}</strong><span>{linkForOutput && linkReady && !finalBlockers ? "Ссылка из поля Link будет записана во все объявления. " : ""}{blockers ? "Сначала устраните ошибки сопоставления объявлений и файлов." : videoCount ? "Видео пока не поддерживаются этим API-режимом." : !metaReady ? (metaMode === "upload" ? "Вставьте токен с ads_management и загрузите все изображения в выбранный кабинет." : "Вставьте токен и добейтесь точного совпадения каждого изображения.") : `В ${imageCount} строках будут заполнены Image File Name и Image Hash.`}</span></div></div><div className="download-actions"><button className="secondary-button" type="button" onClick={() => csv && downloadText("\ufeff" + createReportCsv(mappings), "creative_mapping_report.csv")}><Download size={16} /> Отчёт</button><button className="primary-button" type="button" onClick={handleDownloadCsv} disabled={finalBlockers}><FileSpreadsheet size={16} /> Скачать готовый CSV</button></div></div>
         {!finalBlockers && <section className="meta-steps"><div className="section-kicker">Финальный шаг</div><h2>Импортируйте только готовый CSV</h2><div className="meta-step-grid"><div><b>1</b><span><strong>Проверьте файл</strong><small>В колонках уже стоят точные имена и хеши из выбранного кабинета.</small></span></div><div><b>2</b><span><strong>Import ads</strong><small>В Ads Manager выберите готовый CSV.</small></span></div><div><b>3</b><span><strong>Preview</strong><small>Убедитесь, что Meta показала изображения без Image Not Found.</small></span></div><div><b>4</b><span><strong>Import</strong><small>Завершите импорт кампании.</small></span></div></div><p className="meta-steps-note">Повторно добавлять ZIP в Images не требуется: CSV ссылается на изображения по хешам этого рекламного кабинета.</p></section>}
       </>}
       {(csv || zipSourceFile) && <button className="reset-button" onClick={reset}><RotateCcw size={15} /> Начать заново</button>}
     </section>
 
     <section className="how-it-works"><div><span>01</span><strong>Загрузите экспорт Meta</strong><p>Поддерживается оригинальный UTF-16/TAB без ручной конвертации.</p></div><div><span>02</span><strong>Обновите нейминги</strong><p>Очистка выполнится автоматически, а массовая замена работает как Ctrl+H.</p></div><div><span>03</span><strong>Получите хэши</strong><p>Найдите готовые изображения в Meta или загрузите JPG/PNG прямо из ZIP.</p></div><div><span>04</span><strong>Скачайте CSV</strong><p>Готовый файл можно сразу импортировать в Ads Manager.</p></div></section>
-    <footer><span>Creative Extractor · v1.8.0</span><span>Файлы обрабатываются локально. Токен хранится только до закрытия текущей вкладки.</span></footer>
+    <footer><span>Creative Extractor · v1.10.0</span><span>Файлы обрабатываются локально. Токен хранится только до закрытия текущей вкладки.</span></footer>
   </main>;
 }
