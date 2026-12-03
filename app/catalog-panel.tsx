@@ -91,7 +91,7 @@ function SetPicker({ slot, sets, chosen, onChoose }: {
   </div>;
 }
 
-export default function CatalogPanel({ csv, sourceCsv, sourceColumn, token, onTokenChange, onClearToken, accountId, accountHint, onAccountInput, graphVersion, onGraphVersionChange }: {
+export default function CatalogPanel({ csv, sourceCsv, sourceColumn, token, onTokenChange, onClearToken, accountId, accountHint, onAccountInput, graphVersion, onGraphVersionChange, serialize }: {
   csv: ParsedCsv;
   sourceCsv: ParsedCsv | null;
   sourceColumn: string;
@@ -103,6 +103,8 @@ export default function CatalogPanel({ csv, sourceCsv, sourceColumn, token, onTo
   onAccountInput: (value: string) => void;
   graphVersion: GraphVersion;
   onGraphVersionChange: (value: GraphVersion) => void;
+  // The page's own finish (the pixel and the event the buyer chose), else the rows as they are.
+  serialize?: (csv: ParsedCsv, rows: string[][]) => string;
 }) {
   const [access, setAccess] = useState<{ token: string; version: string; result: CatalogAccessCheck } | null>(null);
   const [recheck, setRecheck] = useState(0);
@@ -229,7 +231,7 @@ export default function CatalogPanel({ csv, sourceCsv, sourceColumn, token, onTo
 
   const handleDownload = () => {
     if (blocked) return;
-    download(serializeCsv(csv, output.rows), catalogOutputFileName(csv.fileName));
+    download((serialize ?? serializeCsv)(csv, output.rows), catalogOutputFileName(csv.fileName));
   };
 
   const tokenOk = currentAccess?.state === "ok";

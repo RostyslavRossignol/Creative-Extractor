@@ -7,9 +7,11 @@ import {
   AlertCircle, ArrowRight, Check, CheckCircle2, ChevronDown, CircleHelp,
   BookOpen, Clipboard, Code2, Database, Download, FileArchive, FileSpreadsheet,
   Image as ImageIcon, KeyRound, Link2, Loader2, LockKeyhole, RotateCcw,
-  Search, Server, Settings2, ShieldCheck, ShoppingBag, Sparkles, Trash2, UploadCloud, Video, X,
+  Search, Server, Settings2, ShieldCheck, ShoppingBag, Sparkles, Target, Trash2, UploadCloud, Video, X,
 } from "lucide-react";
 import CatalogPanel from "./catalog-panel";
+import PixelSettings, { type PixelChoice } from "./pixel-settings";
+import { applyAdSetSettings, readAdSetSummary, type AdSetReport } from "./lib/adset-settings";
 import { countCatalogRows, detectCatalogColumns } from "./lib/catalog";
 import {
   buildMappings, cleanMetaExport, createCreativeFile, createOutputRows, createReportCsv,
@@ -24,6 +26,10 @@ import {
   inferAdAccountIds, matchFilesToMetaImages, runWithConcurrency, uploadAdImage, verifyAdAccountAccess,
   type GraphVersion, type MetaAdImage, type MetaApiLogEntry, type MetaImageMatch,
 } from "./lib/meta-api";
+
+// The pixel and the event are an extra: with nothing chosen the file comes out exactly as before.
+const NO_PIXEL_CHOICE: PixelChoice = { pixelId: "", event: "", replaceLinkPixels: true };
+const NO_AD_SET_REPORT: AdSetReport = { pixelCells: 0, eventCells: 0, linkPixelCells: 0 };
 
 const defaultOptions: MappingOptions = {
   sequentialFallback: true,
@@ -302,6 +308,7 @@ export default function Home() {
   const [sourceCsv, setSourceCsv] = useState<ParsedCsv | null>(null);
   const [launchMode, setLaunchMode] = useState<LaunchMode>("creatives");
   const [landingLink, setLandingLink] = useState("");
+  const [pixelChoice, setPixelChoice] = useState<PixelChoice>(NO_PIXEL_CHOICE);
   const [csvSourceFile, setCsvSourceFile] = useState<File | null>(null);
   const [zipSourceFile, setZipSourceFile] = useState<File | null>(null);
   const [creatives, setCreatives] = useState<CreativeFile[]>([]);
@@ -400,7 +407,7 @@ export default function Home() {
       // An export with product sets is a catalog campaign: open the catalog mode.
       if (countCatalogRows(cleaned.csv, detectCatalogColumns(cleaned.csv.headers)) > 0) setLaunchMode("catalog");
       setCleanupReport(cleaned.report); setSourceFormat(`${parsed.encoding.toUpperCase()} · ${parsed.delimiter === "\t" ? "TAB" : "CSV"}`);
-      setRenameFind(""); setRenameReplace(""); setRenameReport(null); setRenameUndoCsv(null);
+      setRenameFind(""); setRenameReplace(""); setRenameReport(null); setRenameUndoCsv(null); setPixelChoice(NO_PIXEL_CHOICE);
       setMetaImages([]); setMetaMatches([]); setUploadResults([]); setMetaCheckedAt(null); setApiLogs([]); setShowApiLogs(false);
       if (inferredIds.length === 1) { setAccountId(inferredIds[0]); setAccountIdSource("auto"); }
       else { setAccountId(""); setAccountIdSource(""); }
@@ -615,10 +622,20 @@ export default function Home() {
 
   // The landing link belongs to the creatives mode; a catalog ad's Link is its template.
   const linkForOutput = launchMode === "creatives" ? landingLink : "";
-  const serializeWithLink = (source: ParsedCsv, rows: string[][]) => {
+  const adSetSummary = useMemo(() => csv ? readAdSetSummary(csv, sourceCsv) : null, [csv, sourceCsv]);
+  // Every download goes through here: the link, then the pixel and the event when the buyer chose them.
+  const finishRows = (source: ParsedCsv, rows: string[][]) => {
     const linked = applyLandingLink(source, rows, linkForOutput, columns.source);
-    return serializeCsv({ ...source, headers: linked.headers }, linked.rows);
+    const settled = applyAdSetSettings(linked.headers, linked.rows, { ...pixelChoice, oldPixelIds: adSetSummary?.oldPixelIds ?? [] });
+    return { headers: linked.headers, rows: settled.rows, report: settled.report };
   };
+  const serializeWithLink = (source: ParsedCsv, rows: string[][]) => {
+    const done = finishRows(source, rows);
+    return serializeCsv({ ...source, headers: done.headers }, done.rows);
+  };
+  const adSetReport = useMemo(() => csv && (pixelChoice.pixelId || pixelChoice.event) ? finishRows(csv, csv.rows).report : NO_AD_SET_REPORT,
+    // finishRows reads exactly these.
+    [csv, linkForOutput, columns.source, pixelChoice, adSetSummary]); // eslint-disable-line react-hooks/exhaustive-deps
   const handleDownloadCsv = () => {
     if (!csv || finalBlockers) return;
     downloadText(serializeWithLink(csv, createOutputRows(csv, mappings, columns, options, hashByFileId)), outputFileName(csv.fileName));
@@ -656,6 +673,7 @@ export default function Home() {
   const handleAccountInput = (raw: string) => {
     const extracted = extractAdAccountId(raw);
     setAccountId(extracted); setAccountIdSource("manual"); resetMetaResults();
+    if (extracted !== accountId) setPixelChoice((current) => ({ ...current, pixelId: "" }));
     if (raw.trim() && !extracted) setError("Не удалось найти ID кабинета. Вставьте числовой ID или ссылку Ads Manager с параметром act=.");
     else setError(null);
   };
@@ -666,7 +684,7 @@ export default function Home() {
   };
   const reset = () => {
     clearPreviewUrls();
-    setCsv(null); setSourceCsv(null); setLandingLink(""); setCsvSourceFile(null); setZipSourceFile(null); setCreatives([]); setCreativeUploadFiles({}); setIgnoredFiles([]);
+    setCsv(null); setSourceCsv(null); setLandingLink(""); setPixelChoice(NO_PIXEL_CHOICE); setCsvSourceFile(null); setZipSourceFile(null); setCreatives([]); setCreativeUploadFiles({}); setIgnoredFiles([]);
     setColumns({ source: "", imageFile: "", videoFile: "", imageHash: "" }); setOptions(defaultOptions);
     setManualOverrides({}); setError(null); setFilter("all"); setQuery(""); setAccountId("");
     setCleanupReport(null); setSourceFormat(""); setRenameFind(""); setRenameReplace(""); setRenameScopes(defaultNamingScopes); setRenameReport(null); setRenameUndoCsv(null);
@@ -685,9 +703,9 @@ export default function Home() {
 
     {showInstructions && <div className="instructions-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowInstructions(false); }}>
       <section className="instructions-dialog" role="dialog" aria-modal="true" aria-labelledby="instructions-title">
-        <div className="instructions-head"><div className="instructions-heading-icon"><BookOpen size={22} /></div><div><span>Версия 1.10.0</span><h2 id="instructions-title">Подготовка CSV и загрузка креативов</h2></div><button type="button" onClick={() => setShowInstructions(false)} aria-label="Закрыть инструкцию"><X size={19} /></button></div>
+        <div className="instructions-head"><div className="instructions-heading-icon"><BookOpen size={22} /></div><div><span>Версия 1.11.0</span><h2 id="instructions-title">Подготовка CSV и загрузка креативов</h2></div><button type="button" onClick={() => setShowInstructions(false)} aria-label="Закрыть инструкцию"><X size={19} /></button></div>
         <div className="instructions-ip"><Server size={20} /><div><strong>Сначала откройте нужный профиль в приложении AdsPower</strong><p>Открывайте Creative Extractor внутри того же браузерного профиля AdsPower и с того же закреплённого IP/прокси, с которых вы входите в Ads Manager и выполняете залив в нужный рекламный аккаунт (King). Профиль AdsPower и его IP должны соответствовать именно тому аккаунту, с которого вы заливаетесь.</p></div></div>
-        <div className="instructions-update"><ShoppingBag size={19} /><div><b>Новое: режим «Каталог»</b><span>Загрузите экспорт кампании каталога — сервис подберёт каждому объявлению набор товаров того же языка из выбранного каталога и запишет Product Set ID и Product Catalog ID. Нужен токен с <code>catalog_management</code>, а каталог должен быть назначен системному пользователю.</span></div></div>
+        <div className="instructions-update"><Target size={19} /><div><b>Новое, необязательно: пиксель и событие оптимизации</b><span>Очистка, нейминги и креативы работают как раньше. Если хотите, в блоке «Пиксель и событие оптимизации» загрузите пиксели кабинета (хватает обычного токена с <code>ads_read</code>), найдите нужный по названию или ID — он запишется во все адсеты и объявления. Событие оптимизации и окна атрибуции остаются как в исходной кампании. Ничего не выбрали — файл скачивается как прежде.</span></div></div>
 
         <section className="instruction-section">
           <div className="instruction-section-title"><span>01</span><div><b>Подготовьте файлы</b><small>Общие шаги для обоих режимов</small></div></div>
@@ -697,6 +715,7 @@ export default function Home() {
             <li><b>3</b><span>Загрузите в Creative Extractor сначала CSV, затем ZIP. Проверьте автоматическое сопоставление и исправьте красные строки вручную.</span></li>
             <li><b>4</b><span>Необязательно, но лучше: вставьте ссылку в поле <strong>«Ссылка для объявлений (Link)»</strong> — она попадёт во все объявления файла, и не придётся ждать, пока Ads Manager применит её к большой кампании.</span></li>
             <li><b>5</b><span>Проверьте ID рекламного кабинета. Можно вставить полную ссылку Ads Manager — сервис возьмёт только параметр <code>act=</code>. Не используйте <code>business_id</code> или <code>global_scope_id</code>.</span></li>
+            <li><b>6</b><span>Необязательно: пиксель. В блоке <strong>«Пиксель и событие оптимизации»</strong> нажмите «Загрузить пиксели кабинета», найдите пиксель по названию или ID и выберите его — он запишется во все строки. Можно пропустить и поставить пиксель потом в Ads Manager.</span></li>
           </ol>
         </section>
 
@@ -763,7 +782,7 @@ export default function Home() {
       </section>
     </div>}
 
-    <section className="release-notice" aria-label="Обновление Creative Extractor v1.10.0"><span className="release-badge">Новое · v1.10.0</span><ShoppingBag size={22} /><div><strong>Запуск каталогом: наборы товаров подставляются в каждое объявление по языку</strong><span>Режим «Каталог» работает только с токеном системного пользователя, выпущенным с catalog_management.</span></div><button type="button" onClick={() => { setLaunchMode("catalog"); setShowInstructions(true); }}>Что изменилось</button></section>
+    <section className="release-notice" aria-label="Обновление Creative Extractor v1.11.0"><span className="release-badge">Новое · v1.11.0</span><Target size={22} /><div><strong>По желанию: пиксель кабинета из списка с поиском</strong><span>Креативы, очистка и нейминги работают как раньше. Пиксель и событие оптимизации можно выбрать прямо в файле — или пропустить.</span></div><button type="button" onClick={() => { setShowInstructions(true); }}>Что изменилось</button></section>
     <section className="session-ip-notice" aria-label="Важное условие рабочего окружения"><Server size={20} /><div><strong>Открывайте сайт в нужном профиле AdsPower и с его IP</strong><span>Используйте профиль AdsPower и закреплённый за ним IP/прокси того аккаунта (King), с которого выполняете залив.</span></div><button type="button" onClick={() => setShowInstructions(true)}>Подробнее</button></section>
 
     <section className="hero" id="top">
@@ -809,7 +828,7 @@ export default function Home() {
       {launchMode === "creatives" && <><div className="meta-import-rule"><AlertCircle size={21} /><div><strong>Выберите простой или автоматический способ получения Image Hash</strong><p>В резервном режиме заранее загрузите изображения в Meta и найдите их по именам. В новом режиме сервис сам загрузит JPG/PNG из ZIP через официальный API. Неоднозначные совпадения и ошибки будут остановлены для ручной проверки.</p></div></div>
       <div className="step-strip"><span className={csv ? "done" : "active"}><b>{csv ? <Check size={14} /> : "1"}</b> Исходный CSV</span><ArrowRight size={15} /><span className={csv ? "done" : ""}><b>{csv ? <Check size={14} /> : "2"}</b> Подготовка</span><ArrowRight size={15} /><span className={zipSourceFile ? "done" : csv ? "active" : ""}><b>{zipSourceFile ? <Check size={14} /> : "3"}</b> ZIP</span><ArrowRight size={15} /><span className={metaReady ? "done" : hasBothFiles ? "active" : ""}><b>{metaReady ? <Check size={14} /> : "4"}</b> Хэши</span><ArrowRight size={15} /><span className={metaReady ? "active" : ""}><b>5</b> Скачать</span></div></>}
       <div className={`upload-grid ${launchMode === "catalog" ? "upload-grid--single" : ""}`}>
-        <UploadCard type="csv" title="Исходный экспорт Meta" subtitle="Можно загрузить оригинальный UTF-16/TAB или уже очищенный CSV" accept=".csv,.txt,text/csv,text/plain" fileName={csvSourceFile?.name} meta={csv ? `${csv.rows.length} строк · ${csv.headers.length} колонок · готовый UTF-8 CSV` : ""} busy={busy === "csv"} onFile={loadCsv} onClear={() => { setCsv(null); setSourceCsv(null); setCsvSourceFile(null); setColumns({ source: "", imageFile: "", videoFile: "", imageHash: "" }); setManualOverrides({}); setCleanupReport(null); setSourceFormat(""); setRenameReport(null); setRenameUndoCsv(null); setAccountId(""); setAccountIdSource(""); resetMetaResults(); }} />
+        <UploadCard type="csv" title="Исходный экспорт Meta" subtitle="Можно загрузить оригинальный UTF-16/TAB или уже очищенный CSV" accept=".csv,.txt,text/csv,text/plain" fileName={csvSourceFile?.name} meta={csv ? `${csv.rows.length} строк · ${csv.headers.length} колонок · готовый UTF-8 CSV` : ""} busy={busy === "csv"} onFile={loadCsv} onClear={() => { setCsv(null); setSourceCsv(null); setPixelChoice(NO_PIXEL_CHOICE); setCsvSourceFile(null); setColumns({ source: "", imageFile: "", videoFile: "", imageHash: "" }); setManualOverrides({}); setCleanupReport(null); setSourceFormat(""); setRenameReport(null); setRenameUndoCsv(null); setAccountId(""); setAccountIdSource(""); resetMetaResults(); }} />
         {launchMode === "creatives" && <UploadCard type="zip" title="ZIP с креативами" subtitle="JPG/PNG можно найти в Meta или загрузить прямо из приложения" accept=".zip,application/zip" fileName={zipSourceFile?.name} meta={zipSourceFile ? `${creatives.length} креативов · ${formatBytes(zipSourceFile.size)}` : ""} busy={busy === "zip"} onFile={loadZip} onClear={() => { clearPreviewUrls(); setZipSourceFile(null); setCreatives([]); setCreativeUploadFiles({}); setIgnoredFiles([]); setManualOverrides({}); resetMetaResults(); }} />}
       </div>
       {error && <div className="notice notice--error"><AlertCircle size={18} /><span>{error}</span><button onClick={() => setError(null)} aria-label="Закрыть"><X size={16} /></button></div>}
@@ -844,7 +863,10 @@ export default function Home() {
           <small>{!landingLink ? "Поле пустое — колонка Link останется очищенной, ссылку можно будет добавить в Ads Manager." : !linkReady ? "Это не похоже на ссылку: нужен адрес вида https://site.com/… без пробелов. Пока поле не исправлено, ссылка в файл не попадёт." : `Ссылка будет записана во все объявления файла (${adRowCount}) — и в готовый CSV, и в очищенный.`}</small>
           {previousLinks.length > 0 && !landingLink && <div className="link-fill-previous"><span>В исходном файле была:</span>{previousLinks.map((link) => <button key={link} type="button" title="Подставить эту ссылку" onClick={() => setLandingLink(link)}>{link}</button>)}</div>}
         </div>}
-        <div className="clean-download"><FileSpreadsheet size={20} /><div><b>Нужен только очищенный файл?</b><span>Скачайте CSV как есть сейчас: технические поля очищены{renameUndoCsv ? ", замены неймингов применены" : ""}{linkForOutput && linkReady ? ", ссылка записана" : ""}. Креативы и каталог для этого не нужны.</span></div><button className="primary-button" type="button" onClick={() => downloadText(serializeWithLink(csv, csv.rows), cleanOutputFileName(csv.fileName))}><Download size={16} /> Скачать очищенный CSV</button></div>
+        {adSetSummary && <PixelSettings summary={adSetSummary} choice={pixelChoice} onChoice={(next) => setPixelChoice((current) => ({ ...current, ...next }))} report={adSetReport}
+          token={token} onTokenChange={setToken} accountId={accountId} accountHint={accountHint} onAccountInput={handleAccountInput}
+          graphVersion={graphVersion} onLog={(entry) => setApiLogs((current) => [...current, entry])} disabled={Boolean(busy)} />}
+        <div className="clean-download"><FileSpreadsheet size={20} /><div><b>Нужен только очищенный файл?</b><span>Скачайте CSV как есть сейчас: технические поля очищены{renameUndoCsv ? ", замены неймингов применены" : ""}{linkForOutput && linkReady ? ", ссылка записана" : ""}{pixelChoice.pixelId ? ", пиксель записан" : ""}. Креативы и каталог для этого не нужны.</span></div><button className="primary-button" type="button" onClick={() => downloadText(serializeWithLink(csv, csv.rows), cleanOutputFileName(csv.fileName))}><Download size={16} /> Скачать очищенный CSV</button></div>
       </section>}
 
       {csv && <div className="settings-block">
@@ -870,7 +892,7 @@ export default function Home() {
       {csv && launchMode === "catalog" && <CatalogPanel csv={csv} sourceCsv={sourceCsv} sourceColumn={columns.source}
         token={token} onTokenChange={setToken} onClearToken={clearToken}
         accountId={accountId} accountHint={accountHint} onAccountInput={handleAccountInput}
-        graphVersion={graphVersion} onGraphVersionChange={setGraphVersion} />}
+        graphVersion={graphVersion} onGraphVersionChange={setGraphVersion} serialize={serializeWithLink} />}
       {!csv && launchMode === "catalog" && <div className="catalog-empty"><ShoppingBag size={20} /><span><b>Загрузите экспорт кампании каталога из Ads Manager.</b> Нужны колонки Product Set ID и Product Catalog ID (Export → все колонки). ZIP с креативами в этом режиме не нужен — товары и картинки берутся из каталога.</span></div>}
 
       {csv && hasBothFiles && launchMode === "creatives" && <>
@@ -932,6 +954,6 @@ export default function Home() {
     </section>
 
     <section className="how-it-works"><div><span>01</span><strong>Загрузите экспорт Meta</strong><p>Поддерживается оригинальный UTF-16/TAB без ручной конвертации.</p></div><div><span>02</span><strong>Обновите нейминги</strong><p>Очистка выполнится автоматически, а массовая замена работает как Ctrl+H.</p></div><div><span>03</span><strong>Получите хэши</strong><p>Найдите готовые изображения в Meta или загрузите JPG/PNG прямо из ZIP.</p></div><div><span>04</span><strong>Скачайте CSV</strong><p>Готовый файл можно сразу импортировать в Ads Manager.</p></div></section>
-    <footer><span>Creative Extractor · v1.10.0</span><span>Файлы обрабатываются локально. Токен хранится только до закрытия текущей вкладки.</span></footer>
+    <footer><span>Creative Extractor · v1.11.0</span><span>Файлы обрабатываются локально. Токен хранится только до закрытия текущей вкладки.</span></footer>
   </main>;
 }

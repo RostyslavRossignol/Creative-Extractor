@@ -255,3 +255,41 @@ export async function fetchAccountProductSets(context: GraphContext, accountId: 
   }
   return { sets: [...sets.values()], truncated };
 }
+
+// ── The ad account's pixels ─────────────────────────────────────────────────
+// The ad account's pixels (act_X/adspixels). The token's ordinary ads_read is
+// enough: no permission of its own, unlike catalogs. A pixel shows when it is
+// shared with the account or assigned to the system user; one that is not, Meta
+// simply does not list.
+
+export type AccountPixel = {
+  id: string;
+  name?: string;
+  last_fired_time?: string;
+  is_unavailable?: boolean;
+  owner_business?: { id?: string; name?: string };
+};
+
+export const PIXEL_FIELDS = "id,name,last_fired_time,is_unavailable,owner_business{id,name}";
+
+export function explainPixelError(error: GraphRequestError, accountId: string): string {
+  const said = `Ответ Meta: «${error.raw || error.message}»${error.code ? ` (код ${error.code}${error.subcode ? `, подкод ${error.subcode}` : ""})` : ""}.`;
+  if (error.code === 190) return `Токен недействителен или истёк — вставьте новый токен системного пользователя. ${said}`;
+  if ((error.code === 100 && error.subcode === 33) || error.code === 10 || (error.code !== null && error.code >= 200 && error.code < 300)) {
+    return `Meta не показывает пиксели кабинета act_${accountId}: у токена нет доступа к этому кабинету (нужен ads_read или ads_management и кабинет, назначенный системному пользователю). ${said}`;
+  }
+  if (error.code !== null && [4, 17, 32, 613, 80009, 80014].includes(error.code)) return `Meta временно ограничила частоту запросов. Подождите пару минут и повторите. ${said}`;
+  return error.raw ? said : error.message;
+}
+
+export async function fetchAccountPixels(context: GraphContext, accountId: string): Promise<AccountPixel[]> {
+  const id = accountId.replace(/^act_/i, "").trim();
+  if (!/^\d{5,25}$/.test(id)) throw new Error("Укажите ID рекламного кабинета — пиксели читаются из него.");
+  try {
+    const { items } = await graphCollect<AccountPixel>(context, `act_${id}/adspixels`, { fields: PIXEL_FIELDS, limit: "100" }, 5, `пиксели кабинета act_${id}`);
+    return items;
+  } catch (reason) {
+    if (reason instanceof GraphRequestError) throw new Error(explainPixelError(reason, id));
+    throw reason;
+  }
+}
