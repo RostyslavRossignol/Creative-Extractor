@@ -261,6 +261,10 @@ export const LANGUAGE_DEFINITIONS: LanguageDefinition[] = [
     countries: ["israel", "израил*", "ізраїл*", "=IL"] },
   { code: "HI", label: "Хинди",
     aliases: ["hindi", "хинди", "гінді", "hin", "=HI"] },
+  // Neither "=PA" (Panama, Pennsylvania -- and PA2 glued would be read like the BM label UA2 of ticket #25) nor "pan" (a word,
+  // and Panama's three letters) is an alias: buyers write the language out, and a code written in both names still pairs.
+  { code: "PA", label: "Панджаби",
+    aliases: ["punjabi", "panjabi", "ਪੰਜਾਬੀ", "پنجابی", "панджаби", "пенджаби", "панджабі", "пенджабі", "пенджабск*", "пенджабськ*", "панджабск*", "панджабськ*"] },
   { code: "TH", label: "Тайский",
     aliases: ["thai", "тайск*", "тайськ*", "tha", "=TH"],
     countries: ["thailand", "таиланд", "таїланд"] },

@@ -230,6 +230,57 @@ test("prefers a language name over a stray code or a country", () => {
   assert.deepEqual(analyzeName("Brand_IT_ES_1").ambiguousLanguages, ["IT", "ES"]);
 });
 
+// Ticket #25 (14.12): Punjabi was unknown, so UA2 -- the BM's label (BM_UA2_Myron_s008_04_12), read as the code UA with the
+// variant 2 glued to it -- made these ads Ukrainian, and each was paired with the Ukrainian creative and called ready.
+const punjabiSheet = (): ParsedCsv => ({
+  fileName: "meta.csv",
+  headers: ["Ad Name", "Image File Name", "Image Hash"],
+  rows: [1, 2, 3, 4, 5].map((n) => [`West_UA2_maxDEP_100fs_12-12_Punjabi_${n}_262891035087275${n}`, "", ""]),
+  delimiter: ",", linebreak: "\r\n", hadBom: true, encoding: "utf-8", warnings: [],
+});
+const punjabiFiles = () => [5, 3, 1, 4, 2].map((n) => createCreativeFile(`punjabi_${n}_west3cr_uniq#R{(gnfehte4erfd_41799${n}.jpg`, 100)!);
+const ukrainianFile = () => createCreativeFile("ukrainian_2_west3cr_uniq#R{(gnfehte4erfd_417994.jpg", 100)!;
+
+test("Punjabi is a language it knows, however it is written, and no short code stands for it", () => {
+  for (const name of ["Brand_Punjabi_1", "Brand_PANJABI_1", "Brand_ਪੰਜਾਬੀ_1", "Brand_پنجابی_1", "Brand_Панджаби_1", "Brand_пенджаби_1",
+    "Brand_панджабі_1", "Brand_пенджабі_1", "Brand_Пенджабский_1", "Brand_пенджабское_1", "Brand_пенджабська_1", "Brand_панджабский_1", "Punjabi1.jpg"]) {
+    const found = analyzeName(name);
+    assert.deepEqual([found.languageCode, found.variant, found.languageLabel], ["PA", 1, "Панджаби"], name);
+  }
+  // PA is Panama or Pennsylvania (and PA2 would read like UA2), pan a word and Panama's three letters.
+  for (const name of ["Brand_PA_1", "Brand_PA2", "Peter_Pan_1", "Brand_PAN_1"]) assert.equal(analyzeName(name).languageCode, null, name);
+});
+
+test("a language written out beats the BM label UA2 beside it", () => {
+  punjabiSheet().rows.forEach(([name], index) => assert.deepEqual([analyzeName(name).languageCode, analyzeName(name).variant], ["PA", index + 1], name));
+  assert.deepEqual([analyzeName("West_UA_2_maxDEP_Punjabi_1").languageCode, analyzeName("West_UA_2_maxDEP_Punjabi_1").variant], ["PA", 1]);
+});
+
+test("the Punjabi ads of ticket #25 get the Punjabi creatives by number", () => {
+  for (const sequentialFallback of [true, false]) {
+    const csv = punjabiSheet();
+    const mappings = buildMappings(csv, punjabiFiles(), detectColumns(csv.headers), { ...options, sequentialFallback });
+    assert.deepEqual(mappings.map((mapping) => mapping.status), ["ready", "ready", "ready", "ready", "ready"]);
+    assert.deepEqual(mappings.map((mapping) => mapping.file?.name.slice(0, 9)), ["punjabi_1", "punjabi_2", "punjabi_3", "punjabi_4", "punjabi_5"]);
+    assert.ok(mappings.every((mapping) => mapping.analysis.languageCode === "PA" && mapping.reason === "Язык и вариант совпали"));
+  }
+});
+
+test("a Punjabi ad is never given the Ukrainian creative, alone or among the Punjabi ones", () => {
+  assert.deepEqual([ukrainianFile().languageCode, ukrainianFile().variant], ["UK", 2]);
+  for (const sequentialFallback of [true, false]) {
+    const csv = punjabiSheet();
+    const alone = buildMappings(csv, [ukrainianFile()], detectColumns(csv.headers), { ...options, sequentialFallback });
+    for (const mapping of alone) {
+      assert.equal(mapping.status, "missing", `${mapping.sourceName}: ${mapping.reason}`);
+      assert.equal(mapping.file, null);
+    }
+    assert.equal(alone[1].reason, "Нет файла для PA:2");
+    const mixed = buildMappings(csv, [ukrainianFile(), ...punjabiFiles()], detectColumns(csv.headers), { ...options, sequentialFallback });
+    assert.ok(mixed.every((mapping) => mapping.status === "ready" && mapping.file?.name.startsWith("punjabi_")), sequentialFallback ? "sequential" : "strict");
+  }
+});
+
 test("ignores dates and keeps dots inside ad names", () => {
   assert.deepEqual([analyzeName("Brand_Italian_17-08_3_123").languageCode, analyzeName("Brand_Italian_17-08_3_123").variant], ["IT", 3]);
   assert.deepEqual([analyzeName("Brand v1.2 Italian 3").languageCode, analyzeName("Brand v1.2 Italian 3").variant], ["IT", 3]);
