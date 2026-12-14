@@ -90,7 +90,9 @@ export const NAMING_COLUMNS: Record<NamingScope, string> = {
 // a trailing "*" marks a word stem that accepts any ending (словац* covers
 // словацкий, словацкое, словацька), and a leading "=" marks a code that counts
 // only when written in capitals (IS, CA), because in lower case it is an
-// ordinary word. `countries` are weaker hints: they are used only when a name
+// ordinary word. A leading "+" marks a language's own name that is as short as
+// a code (lao): it outranks a code beside it as any written-out name does, so
+// "UA2_Lao_1" is Lao. `countries` are weaker hints: they are used only when a name
 // contains no language name or language code at all.
 export const LANGUAGE_DEFINITIONS: LanguageDefinition[] = [
   { code: "PT-BR", label: "Португальский (Бразилия)",
@@ -316,6 +318,43 @@ export const LANGUAGE_DEFINITIONS: LanguageDefinition[] = [
     aliases: ["afrikaans", "африкаанс", "afr", "=AF"] },
   { code: "SW", label: "Суахили",
     aliases: ["swahili", "kiswahili", "суахили", "суахілі", "swa", "=SW"] },
+  // The languages below have no two-letter "=XX" alias: TA, NE, SI, KM, LO, MY, AM, MN, GU, TE and MR are also states,
+  // countries and words (Tennessee, Nebraska, Armenia's AM, Minnesota), and glued to a number one would be read as the BM
+  // label UA2 of ticket #25 was. Buyers write these languages out; a written-out name beats any code beside it.
+  { code: "TA", label: "Тамильский",
+    aliases: ["tamil", "தமிழ்", "тамильск*", "тамільськ*", "tam"] },
+  { code: "NE", label: "Непальский",
+    aliases: ["nepali", "nepalese", "नेपाली", "непальск*", "непальськ*", "nep"],
+    countries: ["nepal", "непал", "=NP"] },
+  // Not "sin": a Spanish word.
+  { code: "SI", label: "Сингальский",
+    aliases: ["sinhala", "sinhalese", "singhalese", "සිංහල", "сингальск*", "сингальськ*", "сінгальськ*", "сингалезск*"] },
+  { code: "KM", label: "Кхмерский",
+    aliases: ["khmer", "cambodian", "ខ្មែរ", "кхмерск*", "кхмерськ*", "khm"],
+    countries: ["cambodia", "kampuchea", "камбодж*", "=KH"] },
+  { code: "LO", label: "Лаосский",
+    aliases: ["+lao", "laotian", "ລາວ", "лаосск*", "лаоськ*"],
+    countries: ["laos", "лаос"] },
+  // Not "bur": a word in more than one language.
+  { code: "MY", label: "Бирманский",
+    aliases: ["burmese", "myanmar", "မြန်မာ", "бирманск*", "бірманськ*", "мьянманск*", "mya"],
+    countries: ["burma", "мьянма", "бирма", "бірма", "=MM"] },
+  // Not "=ET" (Estonian's code) and not "=AM" (Armenia's).
+  { code: "AM", label: "Амхарский",
+    aliases: ["amharic", "አማርኛ", "амхарск*", "амхарськ*", "amh"],
+    countries: ["ethiopia", "эфиопи*", "ефіопі*"] },
+  // Not "mon" (Monday) nor "=MN" (Minnesota).
+  { code: "MN", label: "Монгольский",
+    aliases: ["mongolian", "монгол", "монгольск*", "монгольськ*"],
+    countries: ["mongolia", "монголи*", "монголі*"] },
+  { code: "GU", label: "Гуджарати",
+    aliases: ["gujarati", "gujrati", "ગુજરાતી", "гуджарати", "гуджараті", "guj"] },
+  // Not "tel": a telephone number.
+  { code: "TE", label: "Телугу",
+    aliases: ["telugu", "telegu", "తెలుగు", "телугу"] },
+  // Not "mar": the sea in Spanish and Portuguese, and March.
+  { code: "MR", label: "Маратхи",
+    aliases: ["marathi", "मराठी", "маратхи", "маратхі"] },
 ];
 
 const IMAGE_EXTENSIONS = new Set(["jpg", "jpeg", "png"]);
@@ -389,12 +428,13 @@ function compileAliases(): { exact: Map<string, AliasEntry[]>; stems: AliasEntry
     for (const [weak, list] of lists) {
       for (const raw of list) {
         const strict = raw.startsWith("=");
+        const named = raw.startsWith("+");
         const stem = raw.endsWith("*");
-        const tokens = tokenize(raw.replace(/^=|\*$/g, ""));
+        const tokens = tokenize(raw.replace(/^[=+]|\*$/g, ""));
         if (!tokens.length) continue;
         const entry: AliasEntry = {
           code: definition.code, label: definition.label, alias: tokens.join(" "), tokens, stem, strict, weak,
-          codeLike: strict || tokens.every((token) => /^[a-z]{1,3}$/.test(token)),
+          codeLike: !named && (strict || tokens.every((token) => /^[a-z]{1,3}$/.test(token))),
         };
         if (stem) stems.push(entry);
         else exact.set(tokens[0], [...(exact.get(tokens[0]) ?? []), entry]);

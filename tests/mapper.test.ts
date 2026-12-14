@@ -281,6 +281,74 @@ test("a Punjabi ad is never given the Ukrainian creative, alone or among the Pun
   }
 });
 
+// Owner 14.12: after ticket #25, every language of South and South-East Asia and the Horn of Africa it did not know.
+const NEW_LANGUAGES: Array<[string, string, string[]]> = [
+  ["TA", "tamil", ["Tamil", "TAMIL", "தமிழ்", "Тамильский", "тамильская", "тамільська", "TAM"]],
+  ["NE", "nepali", ["Nepali", "nepalese", "नेपाली", "Непальский", "непальська", "NEP"]],
+  ["SI", "sinhala", ["Sinhala", "Sinhalese", "singhalese", "සිංහල", "Сингальский", "сингальська", "сінгальська", "сингалезский"]],
+  ["KM", "khmer", ["Khmer", "cambodian", "ខ្មែរ", "Кхмерский", "кхмерська", "KHM"]],
+  ["LO", "lao", ["Lao", "laotian", "ລາວ", "Лаосский", "лаоська"]],
+  ["MY", "burmese", ["Burmese", "Myanmar", "မြန်မာ", "Бирманский", "бірманська", "мьянманский", "MYA"]],
+  ["AM", "amharic", ["Amharic", "አማርኛ", "Амхарский", "амхарська", "AMH"]],
+  ["MN", "mongolian", ["Mongolian", "Монгол", "Монгольский", "монгольська"]],
+  ["GU", "gujarati", ["Gujarati", "gujrati", "ગુજરાતી", "Гуджарати", "гуджараті", "GUJ"]],
+  ["TE", "telugu", ["Telugu", "telegu", "తెలుగు", "Телугу"]],
+  ["MR", "marathi", ["Marathi", "मराठी", "Маратхи", "маратхі"]],
+];
+
+test("the languages added after ticket #25 are known however they are written", () => {
+  for (const [code, , spellings] of NEW_LANGUAGES) {
+    for (const spelling of spellings) {
+      for (const [name, variant] of [[`Brand_${spelling}_3`, 3], [`${spelling} 12`, 12], [`Brand_${spelling}_17-08_2_123`, 2]] as const) {
+        const found = analyzeName(name);
+        assert.deepEqual([found.languageCode, found.variant], [code, variant], name);
+      }
+    }
+  }
+  assert.deepEqual([analyzeName("Tamil4.jpg").languageCode, analyzeName("Tamil4.jpg").variant], ["TA", 4]);
+  assert.deepEqual([analyzeName("Brand_GUJ02").languageCode, analyzeName("Brand_GUJ02").variant], ["GU", 2]);
+});
+
+test("no two-letter code stands for the new languages, and their words stay words", () => {
+  for (const code of ["TA", "NE", "KM", "LO", "MY", "MN", "GU", "TE", "MR"]) {
+    assert.equal(analyzeName(`Brand_${code}_1`).languageCode, null, code);
+    assert.equal(analyzeName(`Brand_${code}2`).languageCode, null, `${code}2`);
+  }
+  // SI was Slovenian before, and AM is Armenia's country code: neither changes.
+  assert.equal(analyzeName("Brand_SI_1").languageCode, "SL");
+  assert.equal(analyzeName("Brand_AM_1").languageCode, "HY");
+  for (const name of ["Bono_sin_deposito_1", "Promo_mon_1", "Brand_tel_1", "Brand_mar_1", "Brand_bur_1"]) assert.equal(analyzeName(name).languageCode, null, name);
+});
+
+test("a country names the new language only when no language is written", () => {
+  for (const [name, code] of [["Promo_Nepal_1", "NE"], ["Promo_Cambodia_1", "KM"], ["Promo_Laos_1", "LO"], ["Promo_Burma_1", "MY"],
+    ["Promo_Ethiopia_1", "AM"], ["Promo_Mongolia_1", "MN"], ["Promo_NP_1", "NE"], ["Promo_KH_1", "KM"], ["Promo_MM_1", "MY"]] as const) {
+    assert.equal(analyzeName(name).languageCode, code, name);
+  }
+  assert.equal(analyzeName("Promo_Nepal_Hindi_1").languageCode, "HI");
+  assert.equal(analyzeName("Promo_Ethiopia_English_1").languageCode, "EN");
+});
+
+test("the BM label UA2 never makes one of the new languages Ukrainian", () => {
+  for (const [code, file, [spelling]] of NEW_LANGUAGES) {
+    const csv: ParsedCsv = {
+      fileName: "meta.csv",
+      headers: ["Ad Name", "Image File Name", "Image Hash"],
+      rows: [1, 2, 3].map((n) => [`West_UA2_maxDEP_100fs_12-12_${spelling}_${n}_26289103508727${n}`, "", ""]),
+      delimiter: ",", linebreak: "\r\n", hadBom: true, encoding: "utf-8", warnings: [],
+    };
+    const own = [3, 1, 2].map((n) => createCreativeFile(`${file}_${n}_west3cr_uniq#R{(gnfehte4erfd_41799${n}.jpg`, 100)!);
+    assert.ok(own.every((creative) => creative.languageCode === code), file);
+    for (const sequentialFallback of [true, false]) {
+      const mappings = buildMappings(csv, [ukrainianFile(), ...own], detectColumns(csv.headers), { ...options, sequentialFallback });
+      assert.deepEqual(mappings.map((mapping) => [mapping.status, mapping.file?.name.split("_").slice(0, 2).join("_")]),
+        [["ready", `${file}_1`], ["ready", `${file}_2`], ["ready", `${file}_3`]], `${code} ${sequentialFallback}`);
+      const alone = buildMappings(csv, [ukrainianFile()], detectColumns(csv.headers), { ...options, sequentialFallback });
+      assert.ok(alone.every((mapping) => mapping.status === "missing" && mapping.file === null), `${code} alone ${sequentialFallback}`);
+    }
+  }
+});
+
 test("ignores dates and keeps dots inside ad names", () => {
   assert.deepEqual([analyzeName("Brand_Italian_17-08_3_123").languageCode, analyzeName("Brand_Italian_17-08_3_123").variant], ["IT", 3]);
   assert.deepEqual([analyzeName("Brand v1.2 Italian 3").languageCode, analyzeName("Brand v1.2 Italian 3").variant], ["IT", 3]);

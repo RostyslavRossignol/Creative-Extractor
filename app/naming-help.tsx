@@ -191,7 +191,7 @@ export function NamingHelpCard({ errors, inline, onOpen, countryCopies }: { erro
 /** A language as the page's reader names it: the Russian label in Russian, its English name otherwise. */
 function languageName(definition: { code: string; label: string; aliases: string[] }, locale: string) {
   if (locale === "ru") return definition.label;
-  const english = definition.aliases.find((alias) => /^[a-z ]{4,}$/.test(alias)) ?? definition.code;
+  const english = definition.aliases.find((alias) => /^[a-z ]{4,}$/.test(alias) || /^\+[a-z]+$/.test(alias))?.replace(/^\+/, "") ?? definition.code;
   return english.replace(/\b\p{L}/gu, (letter) => letter.toLocaleUpperCase());
 }
 
@@ -269,7 +269,7 @@ function LanguageList() {
   const { t, locale } = useExtractorI18n();
   const [query, setQuery] = useState("");
   const languages = useMemo(() => LANGUAGE_DEFINITIONS.map((definition) => {
-    const spellings = [...new Set(definition.aliases.map((alias) => alias.replace(/^=/, "").replace(/\*$/, "…")))];
+    const spellings = [...new Set(definition.aliases.map((alias) => alias.replace(/^[=+]/, "").replace(/\*$/, "…")))];
     return { code: definition.code, name: languageName(definition, locale), spellings, haystack: [definition.code, definition.label, ...spellings].join(" ").toLocaleLowerCase() };
   }), [locale]);
   const needle = query.trim().toLocaleLowerCase().normalize("NFKD").replace(/\p{M}+/gu, "");
